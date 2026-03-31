@@ -15,7 +15,7 @@ Welcome! This guide covers the development setup and contribution workflow for P
 ### 1. Clone the repository
 
 ```bash
-git clone https://github.com/pulsetrace/pulsetrace
+git clone https://github.com/<org>/pulsetrace
 cd pulsetrace
 ```
 
@@ -70,7 +70,7 @@ npm run dev
 
 - **Python**: Ruff (linting + formatting), mypy (type checking)
 - **Go**: golangci-lint
-- **Node.js**: ESLint (configurable by subteam)
+- **Dashboard (TypeScript)**: ESLint and TypeScript type checking will be configured as part of Task 1.12 (React Dashboard). Until then, dashboard linting is not included in pre-commit hooks.
 
 These run automatically via pre-commit. To run manually:
 
