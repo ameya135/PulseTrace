@@ -15,7 +15,7 @@ class Span(BaseModel):
     agent_id: str
     agent_name: str
     agent_role: str | None = None
-    framework: Literal["langgraph", "autogen", "crewai", "mcp", "custom"]
+    framework: Literal["langgraph", "autogen", "crewai", "openai-agents", "mcp", "custom"]
     operation_type: Literal[
         "llm_call",
         "tool_call",

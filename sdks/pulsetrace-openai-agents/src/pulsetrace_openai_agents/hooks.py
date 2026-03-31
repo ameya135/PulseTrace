@@ -2,14 +2,13 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from pulsetrace_core.context import TraceContext
 from pulsetrace_core.exporter import SpanExporter
 from pulsetrace_core.models import AgentNode, Span
 
-# The framework Literal in pulsetrace-core does not include "openai-agents";
-# we use "custom" as the canonical value for this integration.
-_FRAMEWORK = "custom"
+_FRAMEWORK: Literal["openai-agents"] = "openai-agents"
 
 
 class OpenAIAgentsTracer:
@@ -56,14 +55,16 @@ class OpenAIAgentsTracer:
         agent IDs captured in the span fields.
         """
         event = str(msg.get("event", "message_send"))
-        op_map: dict[str, str] = {
+        _op_map: dict[
+            str, Literal["message_send", "message_receive", "handoff", "tool_call", "state_update"]
+        ] = {
             "message_send": "message_send",
             "message_receive": "message_receive",
             "handoff": "handoff",
             "tool_call": "tool_call",
             "state_update": "state_update",
         }
-        op = op_map.get(event, "message_send")
+        op = _op_map.get(event, "message_send")
         span = Span(
             span_id=uuid.uuid4(),
             trace_id=ctx.trace_id,
