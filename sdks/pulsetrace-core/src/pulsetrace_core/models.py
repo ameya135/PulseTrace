@@ -38,6 +38,13 @@ class Span(BaseModel):
     error_message: str | None = None
     otel_attributes: dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("duration_ms")
+    @classmethod
+    def duration_must_be_non_negative(cls, v: float | None) -> float | None:
+        if v is not None and v < 0:
+            raise ValueError("duration_ms must be non-negative")
+        return v
+
 
 class AgentEvent(BaseModel):
     event_id: UUID
@@ -77,6 +84,13 @@ class WorkflowTrace(BaseModel):
         None
     )
     evaluation_summary: dict[str, Any] | None = None
+
+    @field_validator("duration_ms")
+    @classmethod
+    def duration_must_be_non_negative(cls, v: float | None) -> float | None:
+        if v is not None and v < 0:
+            raise ValueError("duration_ms must be non-negative")
+        return v
 
 
 class EvaluationResult(BaseModel):

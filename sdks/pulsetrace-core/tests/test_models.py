@@ -75,6 +75,20 @@ class TestSpan:
         assert restored.span_id == span.span_id
         assert restored.cost_usd == span.cost_usd
 
+    def test_negative_duration_rejected(self) -> None:
+        with pytest.raises(ValidationError):
+            Span(
+                span_id=uuid4(),
+                trace_id=uuid4(),
+                session_id=uuid4(),
+                agent_id="a",
+                agent_name="A",
+                framework="langgraph",
+                operation_type="llm_call",
+                start_time=now(),
+                duration_ms=-100.0,
+            )
+
 
 class TestEvaluationResult:
     def test_tier_used_must_be_1_2_or_3(self) -> None:
