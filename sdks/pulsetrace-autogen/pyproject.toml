@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pulsetrace-autogen"
+version = "0.1.0"
+description = "PulseTrace SDK for AutoGen"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = [
+    "pulsetrace-core>=0.1.0",
+    "pyautogen>=0.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pulsetrace_autogen"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
