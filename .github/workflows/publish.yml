@@ -1,0 +1,19 @@
+name: Publish to PyPI
+on:
+  push:
+    tags: ["sdks/*/v*"]
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Resolve package from tag
+        id: pkg
+        run: echo "pkg=$(echo '${{ github.ref_name }}' | sed 's|sdks/\(.*\)/v.*|\1|')" >> $GITHUB_OUTPUT
+      - run: cd sdks/${{ steps.pkg.outputs.pkg }} && pip install build twine && python -m build && twine upload dist/*
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}

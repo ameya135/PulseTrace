@@ -1,3 +1,5 @@
+from .context import TraceContext
+from .exporter import OTLPHTTPExporter, SpanExporter
 from .models import (
     AgentEdge,
     AgentEvent,
@@ -8,6 +10,9 @@ from .models import (
     Span,
     WorkflowTrace,
 )
+from .plugin import SpanEmitter
+from .queue import AsyncSpanQueue
+from .tracer import Tracer
 
 __all__ = [
     "Span",
@@ -18,4 +23,10 @@ __all__ = [
     "AgentEdge",
     "AgentGraph",
     "CircuitBreakerRule",
+    "SpanEmitter",
+    "TraceContext",
+    "Tracer",
+    "SpanExporter",
+    "OTLPHTTPExporter",
+    "AsyncSpanQueue",
 ]
