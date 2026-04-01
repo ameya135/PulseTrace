@@ -11,6 +11,7 @@ license = {text = "MIT"}
 dependencies = [
     "redis[asyncio]>=5.0",
     "scikit-learn>=1.4",
+    "sentence-transformers>=2.7",
 ]
 
 [project.optional-dependencies]

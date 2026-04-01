@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -8,11 +9,35 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+_TIER_MAX = int(os.getenv("PULSETRACE_EVAL_TIER_MAX", "2"))
+
+
+def _extract_output_text(span: Span) -> str | None:
+    """
+    Extract a plain-text string from the span's output_payload dict.
+    Looks for common keys ('text', 'content', 'output', 'message') before
+    falling back to a string representation of the whole dict.
+    Returns None if output_payload is absent.
+    """
+    payload = span.output_payload
+    if payload is None:
+        return None
+    for key in ("text", "content", "output", "message", "result"):
+        value = payload.get(key)
+        if isinstance(value, str):
+            return value
+    # Last resort: join all string values so convergence detection still works
+    parts = [v for v in payload.values() if isinstance(v, str)]
+    return " ".join(parts) if parts else None
+
 
 class EvalPipeline:
     """
-    Tier orchestrator: runs Tier 1 always, escalates to Tier 2 when inconclusive.
-    Tier 3 and 4 are Phase 2 features.
+    Tier orchestrator.
+    - Tier 1: always runs (deterministic, <1ms)
+    - Tier 2: runs when Tier 1 is inconclusive (verdict=unknown or confidence<0.8),
+              unless PULSETRACE_EVAL_TIER_MAX=1
+    - Tier 3/4: Phase 2 features
     """
 
     def __init__(self) -> None:
@@ -23,10 +48,16 @@ class EvalPipeline:
         self._schema_validator = SchemaValidator()
         self._token_stats = TokenStatsEvaluator()
         self._isolation_forest = IsolationForestEvaluator()
+        self._tier2_enabled = _TIER_MAX >= 2
+
+        if self._tier2_enabled:
+            from eval.tier2.loop_convergence import LoopConvergenceDetector
+
+            self._loop_detector = LoopConvergenceDetector()
 
     def evaluate(self, span: Span) -> list[EvaluationResult]:
-        """Run all Tier 1 evaluators and return results."""
-        results = []
+        """Run Tier 1. Escalate to Tier 2 for inconclusive results."""
+        results: list[EvaluationResult] = []
 
         # Schema validation
         schema_result = self._schema_validator.evaluate(span)
@@ -36,7 +67,7 @@ class EvalPipeline:
         token_result = self._token_stats.evaluate(span)
         results.append(token_result)
 
-        # Update isolation forest
+        # Isolation forest
         self._isolation_forest.fit_one(
             {
                 "cost": float(span.cost_usd or 0.0),
@@ -46,5 +77,19 @@ class EvalPipeline:
         )
         forest_result = self._isolation_forest.evaluate(span)
         results.append(forest_result)
+
+        # Tier 2 escalation: check if any Tier 1 result is inconclusive
+        if self._tier2_enabled:
+            inconclusive = any(r.verdict == "unknown" or r.confidence < 0.8 for r in results)
+            output_text = _extract_output_text(span)
+            if inconclusive and output_text is not None:
+                tier2_result = self._loop_detector.check(
+                    agent_id=span.agent_id,
+                    output=output_text,
+                    span_id=span.span_id,
+                    trace_id=span.trace_id,
+                )
+                if tier2_result is not None:
+                    results.append(tier2_result)
 
         return results
