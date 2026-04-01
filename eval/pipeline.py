@@ -9,8 +9,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_TIER_MAX = int(os.getenv("PULSETRACE_EVAL_TIER_MAX", "2"))
-
 
 def _extract_output_text(span: Span) -> str | None:
     """
@@ -45,10 +43,11 @@ class EvalPipeline:
         from eval.tier1.schema_validator import SchemaValidator
         from eval.tier1.token_stats import TokenStatsEvaluator
 
+        tier_max = int(os.getenv("PULSETRACE_EVAL_TIER_MAX", "2"))
         self._schema_validator = SchemaValidator()
         self._token_stats = TokenStatsEvaluator()
         self._isolation_forest = IsolationForestEvaluator()
-        self._tier2_enabled = _TIER_MAX >= 2
+        self._tier2_enabled = tier_max >= 2
 
         if self._tier2_enabled:
             from eval.tier2.loop_convergence import LoopConvergenceDetector

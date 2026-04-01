@@ -35,7 +35,7 @@ class TestLoopConvergenceDetector:
         result = None
         for out in outputs:
             result = detector.check(agent_id="planner", output=out, span_id=None, trace_id=None)
-        assert result is None or result.verdict == "pass"
+        assert result is None
 
     def test_latency_under_15ms(self) -> None:
         from eval.tier2.loop_convergence import LoopConvergenceDetector

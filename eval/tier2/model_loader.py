@@ -8,8 +8,8 @@ _models: dict[str, SentenceTransformer] = {}
 
 def load_models() -> None:
     tier_max = int(os.getenv("PULSETRACE_EVAL_TIER_MAX", "2"))
+    _models["minilm"] = SentenceTransformer("all-MiniLM-L6-v2")
     if tier_max >= 2:
-        _models["minilm"] = SentenceTransformer("all-MiniLM-L6-v2")
         _models["mpnet"] = SentenceTransformer("all-mpnet-base-v2")
     print(f"[eval/tier2] Models loaded: {list(_models.keys())}")
 
