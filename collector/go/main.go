@@ -1,0 +1,64 @@
+package main
+
+import (
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/pulsetrace/collector/internal/publisher"
+	"github.com/pulsetrace/collector/internal/receiver"
+)
+
+func main() {
+	redisAddr := getenv("PULSETRACE_REDIS_ADDR", "redis:6379")
+	httpPort := getenv("PULSETRACE_HTTP_PORT", "4318")
+	grpcPort := getenvInt("PULSETRACE_GRPC_PORT", 4317)
+
+	pub := publisher.NewRedisPublisher(redisAddr)
+	httpRecv := receiver.NewHTTPReceiver(
+		pub,
+		100*time.Millisecond,
+		500,
+	)
+
+	// Start gRPC server
+	_, err := receiver.ServeGRPC(pub, grpcPort)
+	if err != nil {
+		log.Fatalf("failed to start gRPC server: %v", err)
+	}
+	log.Printf("gRPC receiver listening on :%d", grpcPort)
+
+	// HTTP routes
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/traces", httpRecv.HandleHTTP)
+	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"ok","service":"collector-go"}`))
+	})
+	mux.Handle("/metrics", promhttp.Handler())
+
+	addr := ":" + httpPort
+	log.Printf("HTTP collector listening on %s", addr)
+	if err := http.ListenAndServe(addr, mux); err != nil {
+		log.Fatalf("HTTP server error: %v", err)
+	}
+}
+
+func getenv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func getenvInt(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return fallback
+}
