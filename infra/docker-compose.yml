@@ -32,6 +32,23 @@ services:
     networks:
       - pulsetrace
 
+  api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
 volumes:
   pgdata:
   redisdata:
