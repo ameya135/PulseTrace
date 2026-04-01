@@ -17,21 +17,26 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
 
     async def mock_db() -> AsyncGenerator[Any, None]:
         session = AsyncMock()
-        # Default: empty results
-        mock_result = MagicMock()
-        mock_result.scalar.return_value = 0
-        mock_result.scalars.return_value.all.return_value = []
-        mock_result.mappings.return_value.one_or_none.return_value = None
-        mock_result.mappings.return_value.one.return_value = {
-            "total_evaluations": 0,
-            "llm_free_count": 0,
-            "pass_count": 0,
-            "warn_count": 0,
-            "fail_count": 0,
-            "avg_latency_ms": 0.0,
-        }
-        mock_result.__iter__ = MagicMock(return_value=iter([]))
-        session.execute = AsyncMock(return_value=mock_result)
+
+        def make_mock_result(rows: list[Any] | None = None, scalar_val: int = 0) -> MagicMock:
+            mock_result = MagicMock()
+            mock_result.scalar.return_value = scalar_val
+            mock_result.scalars.return_value.all.return_value = []
+            mock_result.mappings.return_value.one_or_none.return_value = None
+            mock_result.mappings.return_value.one.return_value = {
+                "total_evaluations": 0,
+                "llm_free_count": 0,
+                "pass_count": 0,
+                "warn_count": 0,
+                "fail_count": 0,
+                "avg_latency_ms": None,
+            }
+            # Make the result iterable — each item has ._mapping
+            mock_rows = rows or []
+            mock_result.__iter__ = MagicMock(return_value=iter(mock_rows))
+            return mock_result
+
+        session.execute = AsyncMock(return_value=make_mock_result())
         session.commit = AsyncMock()
         yield session
 

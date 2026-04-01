@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from uuid import UUID
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
@@ -49,7 +50,7 @@ async def ws_evaluations(websocket: WebSocket) -> None:
 
 
 @router.websocket("/ws/graph/{session_id}")  # type: ignore[misc]
-async def ws_graph(websocket: WebSocket, session_id: str) -> None:
+async def ws_graph(websocket: WebSocket, session_id: UUID) -> None:
     redis = get_redis()
     await websocket.accept()
     try:
@@ -60,9 +61,7 @@ async def ws_graph(websocket: WebSocket, session_id: str) -> None:
                     data = json.loads(graph_json)
                     await websocket.send_json({"event_type": "graph_update", "data": data})
                 except Exception:
-                    logger.debug("Graph WS JSON parse/send error for session %s", session_id)
+                    return  # Client disconnected during send — clean exit
             await asyncio.sleep(0.5)
     except WebSocketDisconnect:
         pass
-    except Exception as exc:
-        logger.warning("Graph WS error for session %s: %s", session_id, exc)

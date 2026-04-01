@@ -20,27 +20,30 @@ async def list_traces(
     status: Optional[str] = None,  # noqa: UP007
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
-    conditions = []
+    """List workflow traces with optional filtering.
+
+    SQL safety invariant: only hardcoded column names appear in SQL text;
+    all user-supplied values are passed exclusively as bind parameters.
+    """
+    # Build parameterized SQL — only hardcoded column names, no user values in SQL text
+    count_sql = "SELECT COUNT(*) FROM workflow_traces"
+    select_sql = "SELECT * FROM workflow_traces"
     params: dict[str, Any] = {"limit": limit, "offset": offset}
+
+    filters: list[str] = []
     if session_id is not None:
-        conditions.append("session_id = :session_id")
+        filters.append("session_id = :session_id")
         params["session_id"] = str(session_id)
     if status is not None:
-        conditions.append("status = :status")
+        filters.append("status = :status")
         params["status"] = status
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 
-    count_r = await db.execute(
-        text(f"SELECT COUNT(*) FROM workflow_traces {where}"),  # noqa: S608
-        params,
-    )
+    base_where = (" WHERE " + " AND ".join(filters)) if filters else ""
+
+    count_r = await db.execute(text(count_sql + base_where), params)
     total = count_r.scalar() or 0
-
     rows_r = await db.execute(
-        text(
-            f"SELECT * FROM workflow_traces {where}"  # noqa: S608
-            " ORDER BY start_time DESC LIMIT :limit OFFSET :offset"
-        ),
+        text(select_sql + base_where + " ORDER BY start_time DESC LIMIT :limit OFFSET :offset"),
         params,
     )
     items = [dict(r._mapping) for r in rows_r]

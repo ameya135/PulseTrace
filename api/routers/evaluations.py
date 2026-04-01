@@ -42,26 +42,30 @@ async def list_evaluations(
     verdict: Optional[str] = None,  # noqa: UP007
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
-    conditions = []
+    """List evaluation results with optional filtering.
+
+    SQL safety invariant: only hardcoded column names appear in SQL text;
+    all user-supplied values are passed exclusively as bind parameters.
+    """
+    # Build parameterized SQL — only hardcoded column names, no user values in SQL text
+    count_sql = "SELECT COUNT(*) FROM evaluation_results"
+    select_sql = "SELECT * FROM evaluation_results"
     params: dict[str, Any] = {"limit": limit, "offset": offset}
+
+    filters: list[str] = []
     if evaluation_type is not None:
-        conditions.append("evaluation_type = :evaluation_type")
+        filters.append("evaluation_type = :evaluation_type")
         params["evaluation_type"] = evaluation_type
     if verdict is not None:
-        conditions.append("verdict = :verdict")
+        filters.append("verdict = :verdict")
         params["verdict"] = verdict
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
 
-    count_r = await db.execute(
-        text(f"SELECT COUNT(*) FROM evaluation_results {where}"),  # noqa: S608
-        params,
-    )
+    base_where = (" WHERE " + " AND ".join(filters)) if filters else ""
+
+    count_r = await db.execute(text(count_sql + base_where), params)
     total = count_r.scalar() or 0
     rows_r = await db.execute(
-        text(
-            f"SELECT * FROM evaluation_results {where}"  # noqa: S608
-            " ORDER BY timestamp DESC LIMIT :limit OFFSET :offset"
-        ),
+        text(select_sql + base_where + " ORDER BY timestamp DESC LIMIT :limit OFFSET :offset"),
         params,
     )
     return {
