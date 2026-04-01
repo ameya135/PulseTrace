@@ -2,12 +2,18 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from collections import OrderedDict
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pulsetrace_core.models import EvaluationResult, Span
 
+    from eval.tier2.drift import DriftDetector
+
 logger = logging.getLogger(__name__)
+
+_MAX_DRIFT_SESSIONS = 500
 
 
 def _extract_output_text(span: Span) -> str | None:
@@ -49,10 +55,31 @@ class EvalPipeline:
         self._isolation_forest = IsolationForestEvaluator()
         self._tier2_enabled = tier_max >= 2
 
+        self._drift_detectors: OrderedDict[str, DriftDetector] = OrderedDict()
+        self._drift_lock = threading.Lock()
+
         if self._tier2_enabled:
             from eval.tier2.loop_convergence import LoopConvergenceDetector
+            from eval.tier2.model_loader import get_model, load_models
 
-            self._loop_detector = LoopConvergenceDetector()
+            load_models()
+            self._loop_detector = LoopConvergenceDetector(model=get_model("minilm"))
+            self._mpnet_model = get_model("mpnet") if tier_max >= 2 else None
+
+    def _get_drift_detector(self, session_id: str) -> DriftDetector:
+        """Get or create a DriftDetector for the given session_id (LRU-bounded)."""
+        from eval.tier2.drift import DriftDetector
+
+        with self._drift_lock:
+            if session_id not in self._drift_detectors:
+                if len(self._drift_detectors) >= _MAX_DRIFT_SESSIONS:
+                    self._drift_detectors.popitem(last=False)  # evict oldest
+                self._drift_detectors[session_id] = DriftDetector(
+                    session_id=session_id,
+                    model=self._mpnet_model,
+                )
+            self._drift_detectors.move_to_end(session_id)
+            return self._drift_detectors[session_id]
 
     def evaluate(self, span: Span) -> list[EvaluationResult]:
         """Run Tier 1. Escalate to Tier 2 for inconclusive results."""
@@ -90,5 +117,17 @@ class EvalPipeline:
                 )
                 if tier2_result is not None:
                     results.append(tier2_result)
+
+                # DriftDetector: per-session, using mpnet
+                if self._mpnet_model is not None:
+                    session_id = str(span.session_id)
+                    drift_detector = self._get_drift_detector(session_id)
+                    drift_result = drift_detector.update(
+                        output_text,
+                        span_id=span.span_id,
+                        trace_id=span.trace_id,
+                    )
+                    if drift_result is not None:
+                        results.append(drift_result)
 
         return results
