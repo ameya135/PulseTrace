@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pulsetrace-mcp-server"
+version = "0.1.0"
+description = "PulseTrace SDK for MCP server-side instrumentation — extracts W3C traceparent from inbound requests, creates child spans, and validates tool parameters against JSON Schema manifests"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "Apache-2.0"}
+keywords = ["observability", "tracing", "mcp", "multi-agent", "opentelemetry"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: System :: Monitoring",
+]
+dependencies = [
+    "pulsetrace-core>=0.1.0",
+    "jsonschema>=4.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[project.urls]
+Homepage = "https://github.com/pulsetrace/pulsetrace"
+Repository = "https://github.com/pulsetrace/pulsetrace"
+Documentation = "https://docs.pulsetrace.dev"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pulsetrace_mcp_server"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
+[tool.hatch.publish]
+url = "https://upload.pypi.org/legacy/"
