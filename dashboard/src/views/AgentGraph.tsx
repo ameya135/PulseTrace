@@ -52,7 +52,7 @@ function frameworkBadgeStyle(framework: string): CSSProperties {
  * Custom react-flow node that renders the agent name plus a coloured
  * framework badge beneath it.
  */
-function AgentNodeComponent({ data }: NodeProps & { data: AgentNodeData; type: string }) {
+function AgentNodeComponent({ data }: NodeProps<AgentNodeData>) {
   const nodeData = data;
   return (
     <>

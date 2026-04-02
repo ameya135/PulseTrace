@@ -35,8 +35,6 @@ Documentation = "https://docs.pulsetrace.dev"
 [tool.hatch.build.targets.wheel]
 packages = ["src/pulsetrace_mcp_server"]
 
-[tool.pytest.ini_options]
-asyncio_mode = "auto"
 
 [tool.hatch.publish]
 url = "https://upload.pypi.org/legacy/"

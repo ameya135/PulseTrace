@@ -68,6 +68,18 @@ class TestA2ATracer:
         assert ctx.trace_id == parent_trace_id
         assert ctx.from_framework is None
 
+    def test_a2a_context_multi_semicolon_extensions(self) -> None:
+        """A2AContext.from_header parses fw= with multiple semicolon-separated extensions."""
+        parent_trace_id = uuid.uuid4()
+        parent_span_id = uuid.uuid4()
+        # Header with extra extensions after fw=
+        span_hex = parent_span_id.hex[:16]
+        header = f"00-{parent_trace_id.hex}-{span_hex}-01;fw=langgraph;extra=junk;another=val"
+
+        ctx = A2AContext.from_header(header)
+        assert ctx.trace_id == parent_trace_id
+        assert ctx.from_framework == "langgraph"
+
     def test_invalid_header_raises_value_error(self) -> None:
         with pytest.raises(ValueError, match="Invalid"):
             A2AContext.from_header("bad-header")

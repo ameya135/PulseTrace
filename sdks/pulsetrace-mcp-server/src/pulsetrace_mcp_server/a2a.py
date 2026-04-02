@@ -45,12 +45,12 @@ class A2AContext:
         Raises:
             ValueError: if the traceparent portion is malformed.
         """
-        # Split off optional ;fw= extension
+        # Split off optional ;fw= extension — handle multiple semicolon-separated extensions
         from_framework: str | None = None
         traceparent_part = header
         if ";" in header:
-            traceparent_part, *extensions = header.split(";", 1)
-            for ext in extensions:
+            traceparent_part, extensions_str = header.split(";", 1)
+            for ext in extensions_str.split(";"):
                 ext = ext.strip()
                 if ext.startswith("fw="):
                     from_framework = ext[3:].strip() or None
@@ -185,6 +185,8 @@ class A2ATracer:
                 return TraceContext(
                     trace_id=a2a_ctx.trace_id,
                     span_id=uuid.uuid4(),
+                    # TODO: session_id is not propagated across A2A boundary —
+                    # requires x-session-id header or tracestate extension
                     session_id=uuid.uuid4(),
                     parent_span_id=a2a_ctx.parent_span_id,
                 )

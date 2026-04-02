@@ -110,6 +110,19 @@ class MCPServerTracer:
             "pt.mcp.server_version": self._server_version,
         }
 
+        # Surface from_framework when x-trace-context is present and parseable
+        normalized_headers = {k.lower(): v for k, v in headers.items()}
+        a2a_header = normalized_headers.get("x-trace-context")
+        if a2a_header:
+            try:
+                from .a2a import A2AContext
+
+                a2a_ctx = A2AContext.from_header(a2a_header)
+                if a2a_ctx.from_framework is not None:
+                    otel_attributes["pt.mcp.from_framework"] = a2a_ctx.from_framework
+            except ValueError:
+                pass
+
         # Tier 1 eval: JSON Schema validation
         if manifest is not None:
             validator = CapabilityValidator(manifest=manifest)
@@ -167,6 +180,8 @@ class MCPServerTracer:
                 return TraceContext(
                     trace_id=a2a_ctx.trace_id,
                     span_id=uuid.uuid4(),
+                    # TODO: session_id is not propagated across A2A boundary —
+                    # requires x-session-id header or tracestate extension
                     session_id=uuid.uuid4(),
                     parent_span_id=a2a_ctx.parent_span_id,
                 )
