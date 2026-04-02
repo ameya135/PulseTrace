@@ -46,6 +46,7 @@ def researcher(state: AgentState) -> AgentState:
         agent_id="researcher-01",
         agent_name="Researcher",
         agent_role="research",
+        framework="langgraph",
     )
     tracer.on_agent_start(ctx, agent)
 
@@ -63,6 +64,7 @@ def writer(state: AgentState) -> AgentState:
         agent_id="writer-01",
         agent_name="Writer",
         agent_role="writing",
+        framework="langgraph",
     )
     tracer.on_agent_start(ctx, agent)
 
@@ -95,7 +97,7 @@ To trace inter-node message passing, call `on_message()` at handoff points:
 ```python
 def researcher(state: AgentState) -> AgentState:
     ctx = TraceContext()
-    agent = AgentNode(agent_id="researcher-01", agent_name="Researcher", agent_role="research")
+    agent = AgentNode(agent_id="researcher-01", agent_name="Researcher", agent_role="research", framework="langgraph")
     tracer.on_agent_start(ctx, agent)
 
     # ... research logic ...
@@ -120,7 +122,7 @@ import uuid
 
 def node_with_tool(state: AgentState) -> AgentState:
     ctx = TraceContext()
-    agent = AgentNode(agent_id="tool-user-01", agent_name="ToolUser", agent_role="executor")
+    agent = AgentNode(agent_id="tool-user-01", agent_name="ToolUser", agent_role="executor", framework="langgraph")
     tracer.on_agent_start(ctx, agent)
 
     # Build a tool span manually and pass it to on_tool_call

@@ -53,7 +53,7 @@ class MyState(dict):
 
 def researcher_node(state: MyState) -> MyState:
     ctx = TraceContext()
-    agent = AgentNode(agent_id="researcher", agent_name="Researcher", agent_role="research")
+    agent = AgentNode(agent_id="researcher", agent_name="Researcher", agent_role="research", framework="langgraph")
     tracer.on_agent_start(ctx, agent)
     # ... your node logic ...
     tracer.on_agent_end(ctx, agent)

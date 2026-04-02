@@ -42,6 +42,7 @@ agent_node = AgentNode(
     agent_id="assistant-01",
     agent_name="Assistant",
     agent_role="assistant",
+    framework="openai-agents",
 )
 
 tracer.on_agent_start(ctx, agent_node)
@@ -92,7 +93,7 @@ support_agent = Agent(
 ctx = TraceContext()
 
 # Trace triage agent
-triage_node = AgentNode(agent_id="support-01", agent_name="SupportAgent", agent_role="triage")
+triage_node = AgentNode(agent_id="support-01", agent_name="SupportAgent", agent_role="triage", framework="openai-agents")
 tracer.on_agent_start(ctx, triage_node)
 
 result = Runner.run_sync(support_agent, "I was charged twice for my subscription.")
@@ -105,7 +106,8 @@ if result.last_agent.name == "BillingAgent":
         "target_agent_id": "billing-01",
     })
 
-    billing_node = AgentNode(agent_id="billing-01", agent_name="BillingAgent", agent_role="billing")
+    billing_node = AgentNode(agent_id="billing-01", agent_name="BillingAgent", agent_role="billing", framework="openai-agents")
+    tracer.on_agent_start(ctx, billing_node)
     tracer.on_agent_end(ctx, billing_node)
 
 tracer.on_agent_end(ctx, triage_node)
@@ -144,7 +146,7 @@ from agents import Runner
 
 async def main():
     ctx = TraceContext()
-    agent_node = AgentNode(agent_id="assistant-01", agent_name="Assistant", agent_role="assistant")
+    agent_node = AgentNode(agent_id="assistant-01", agent_name="Assistant", agent_role="assistant", framework="openai-agents")
     tracer.on_agent_start(ctx, agent_node)
 
     result = await Runner.run(agent, "Explain distributed tracing in 2 sentences.")

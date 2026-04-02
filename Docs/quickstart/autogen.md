@@ -49,11 +49,13 @@ assistant_node = AgentNode(
     agent_id="assistant",
     agent_name="assistant",
     agent_role="assistant",
+    framework="autogen",
 )
 user_node = AgentNode(
     agent_id="user_proxy",
     agent_name="user_proxy",
     agent_role="user",
+    framework="autogen",
 )
 
 tracer.on_agent_start(ctx, assistant_node)
@@ -114,7 +116,7 @@ ctx = TraceContext()
 
 # Trace each participant
 for name, role in [("researcher", "research"), ("writer", "writing"), ("user_proxy", "user")]:
-    node = AgentNode(agent_id=name, agent_name=name, agent_role=role)
+    node = AgentNode(agent_id=name, agent_name=name, agent_role=role, framework="autogen")
     tracer.on_agent_start(ctx, node)
 
 # Emit GroupChat handoff between agents
@@ -127,7 +129,7 @@ tracer.on_message(ctx, {
 user_proxy.initiate_chat(manager, message="Write a blog post about multi-agent systems.", max_turns=4)
 
 for name, role in [("researcher", "research"), ("writer", "writing"), ("user_proxy", "user")]:
-    node = AgentNode(agent_id=name, agent_name=name, agent_role=role)
+    node = AgentNode(agent_id=name, agent_name=name, agent_role=role, framework="autogen")
     tracer.on_agent_end(ctx, node)
 ```
 

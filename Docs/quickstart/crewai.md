@@ -67,11 +67,13 @@ researcher_node = AgentNode(
     agent_id="researcher",
     agent_name="Senior Research Analyst",
     agent_role="research",
+    framework="crewai",
 )
 writer_node = AgentNode(
     agent_id="writer",
     agent_name="Tech Content Strategist",
     agent_role="writing",
+    framework="crewai",
 )
 
 tracer.on_agent_start(ctx, researcher_node)

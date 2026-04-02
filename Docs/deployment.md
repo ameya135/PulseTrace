@@ -63,30 +63,32 @@ cp infra/.env.example infra/.env
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PULSETRACE_COLLECTOR_GRPC_PORT` | `4317` | gRPC OTLP receiver port. |
-| `PULSETRACE_COLLECTOR_HTTP_PORT` | `4318` | HTTP/JSON OTLP receiver port. Used by all PulseTrace SDKs. |
+| `PULSETRACE_GRPC_PORT` | `4317` | gRPC OTLP receiver port. |
+| `PULSETRACE_HTTP_PORT` | `4318` | HTTP/JSON OTLP receiver port. Used by all PulseTrace SDKs. |
 
 ### API Server
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PULSETRACE_API_PORT` | `8000` | FastAPI server port. |
-| `PULSETRACE_API_KEY` | *(unset)* | If set, enables API key middleware. All REST requests must include `X-API-Key: <value>`. |
+| `PULSETRACE_API_KEY` | `changeme` | Enables API key middleware. All REST requests must include `X-API-Key: <value>`. **Change this before any production or network-exposed deployment.** |
 
 ### Dashboard
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PULSETRACE_DASHBOARD_PORT` | `3000` | React dashboard port. |
+| `PULSETRACE_DASHBOARD_PORT` | `3000` | React dashboard port. *(planned — not yet implemented; port is currently set in `infra/docker-compose.yml` directly)* |
 
 ### Evaluation Engine
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PULSETRACE_EVAL_TIER_MAX` | `2` | Maximum evaluation tier to use. `1` = deterministic only (<1ms). `2` = + embeddings (5–15ms). `3` = + NLI/fact-check (20–80ms). `4` = + LLM fallback (500ms–3s, opt-in). |
-| `PULSETRACE_EVAL_LLM_FALLBACK_KEY` | *(unset)* | API key for Tier 4 LLM fallback (required when `PULSETRACE_EVAL_TIER_MAX=4`). |
-| `PULSETRACE_MODEL_BUNDLE_PATH` | `/opt/pulsetrace/models` | Path where model files are stored inside containers. Override to use a shared volume or custom bundle. |
-| `PULSETRACE_SLIM_MODE` | `false` | Exclude all model containers at runtime (overrides profile). Span collection still works. |
+| `PULSETRACE_EVAL_TIER3_ENABLED` | `false` | Convenience flag to enable Tier 3 (NLI + fact-check). When `true`, effective tier max is at least 3. Equivalent to setting `PULSETRACE_EVAL_TIER_MAX=3`. |
+| `PULSETRACE_EVAL_TIER4_ENABLED` | `false` | Convenience flag to enable Tier 4 (LLM fallback). When `true`, effective tier max is 4. Requires `PULSETRACE_EVAL_LLM_FALLBACK_KEY` to be set. |
+| `PULSETRACE_EVAL_LLM_FALLBACK_KEY` | *(unset)* | API key for Tier 4 LLM fallback (required when `PULSETRACE_EVAL_TIER_MAX=4` or `PULSETRACE_EVAL_TIER4_ENABLED=true`). |
+| `PULSETRACE_MODEL_BUNDLE_PATH` | `/opt/pulsetrace/models` | Path where model files are stored inside containers. Override to use a shared volume or custom bundle. *(planned — not yet implemented)* |
+| `PULSETRACE_SLIM_MODE` | `false` | Exclude all model containers at runtime (overrides profile). Span collection still works. *(planned — not yet implemented)* |
 
 ### Data & Privacy
 
@@ -94,15 +96,15 @@ cp infra/.env.example infra/.env
 |----------|---------|-------------|
 | `PULSETRACE_CAPTURE_PAYLOADS` | `false` | When `true`, the SDK stores `input_payload` and `output_payload` in spans. Off by default to avoid storing sensitive LLM inputs/outputs. |
 | `PULSETRACE_REDACT_PAYLOADS` | `false` | When `true` (and `CAPTURE_PAYLOADS=true`), payload content is replaced with `{"redacted": true, "size_bytes": N}`. |
-| `PULSETRACE_MAX_PAYLOAD_SIZE_KB` | `64` | Maximum payload size stored per span (KB). Payloads exceeding this are truncated. |
-| `PULSETRACE_RETENTION_DAYS` | `30` | TimescaleDB hypertable retention policy. Spans older than this are automatically dropped. |
+| `PULSETRACE_MAX_PAYLOAD_SIZE_KB` | `64` | Maximum payload size stored per span (KB). Payloads exceeding this are truncated. *(planned — not yet implemented)* |
+| `PULSETRACE_RETENTION_DAYS` | `30` | TimescaleDB hypertable retention policy. Spans older than this are automatically dropped. *(planned — not yet implemented; configure retention directly in TimescaleDB)* |
 
 ### Observability
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `PULSETRACE_LOG_LEVEL` | `info` | Log level for all services: `debug`, `info`, `warn`, `error`. |
-| `PULSETRACE_OTEL_ENDPOINT` | `http://collector:4318` | OTLP exporter endpoint used by the SDK within Docker Compose. Override in app environment when running outside Compose. |
+| `PULSETRACE_LOG_LEVEL` | `INFO` | Log level for all services: `DEBUG`, `INFO`, `WARN`, `ERROR`. |
+| `PULSETRACE_OTEL_ENDPOINT` | `http://collector:4318` | OTLP exporter endpoint used by the SDK within Docker Compose. Override in app environment when running outside Compose. *(planned — not yet implemented; set endpoint via SDK constructor argument or `OTEL_EXPORTER_OTLP_ENDPOINT`)* |
 
 ---
 
@@ -141,11 +143,7 @@ PULSETRACE_REDIS_URL=rediss://user:pass@your-redis-host:6380/0
 
 ### 4. Set data retention
 
-Default is 30 days. For high-volume deployments, reduce retention:
-
-```
-PULSETRACE_RETENTION_DAYS=7
-```
+> **Note:** `PULSETRACE_RETENTION_DAYS` is planned but not yet implemented. Configure TimescaleDB retention directly using a retention policy on the `spans` hypertable.
 
 ### 5. Configure payload capture
 
@@ -154,8 +152,9 @@ By default, no LLM input/output data is stored. Enable only if you need replay o
 ```
 PULSETRACE_CAPTURE_PAYLOADS=true
 PULSETRACE_REDACT_PAYLOADS=false   # or true to store size only
-PULSETRACE_MAX_PAYLOAD_SIZE_KB=64
 ```
+
+> **Note:** `PULSETRACE_MAX_PAYLOAD_SIZE_KB` is planned but not yet implemented.
 
 ### 6. Choose your eval tier
 
@@ -180,7 +179,6 @@ services:
     environment:
       PULSETRACE_API_KEY: "my-secret-key"
       PULSETRACE_LOG_LEVEL: "debug"
-      PULSETRACE_RETENTION_DAYS: "14"
   eval-engine:
     environment:
       PULSETRACE_EVAL_TIER_MAX: "2"
@@ -215,7 +213,7 @@ Model files are downloaded on first boot and cached in the model bundle volume.
 ## Troubleshooting
 
 **Collector not receiving spans**
-- Verify `PULSETRACE_OTEL_ENDPOINT` in your SDK environment points to `http://localhost:4318` (or the correct host if running remotely).
+- Verify the `endpoint` argument in your SDK exporter (e.g. `OTLPHTTPExporter(endpoint="http://localhost:4318")`) or the `OTEL_EXPORTER_OTLP_ENDPOINT` environment variable points to the correct host.
 - Check collector logs: `docker compose logs collector`
 
 **Dashboard shows no data**
