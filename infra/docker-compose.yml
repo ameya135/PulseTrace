@@ -48,41 +48,15 @@ services:
     networks:
       - pulsetrace
 
-  analyzer:
-    build:
-      context: ..
-      dockerfile: analyzer/Dockerfile
-    environment:
-      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
-      PULSETRACE_REDIS_URL: redis://redis:6379/0
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - pulsetrace
-
-  eval-engine:
-    build:
-      context: ..
-      dockerfile: eval/Dockerfile
-    environment:
-      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
-      PULSETRACE_REDIS_URL: redis://redis:6379/0
-      PULSETRACE_EVAL_TIER_MAX: "2"
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - pulsetrace
-
+  # slim profile: api + dashboard only (no model containers)
+  # full profile: api + dashboard + analyzer + eval-engine
   api:
     build:
       context: ..
       dockerfile: api/Dockerfile
+    profiles:
+      - slim
+      - full
     ports:
       - "8000:8000"
     environment:
@@ -100,10 +74,48 @@ services:
     build:
       context: ../dashboard
       dockerfile: Dockerfile
+    profiles:
+      - slim
+      - full
     ports:
       - "3000:3000"
     depends_on:
       - api
+    networks:
+      - pulsetrace
+
+  analyzer:
+    build:
+      context: ..
+      dockerfile: analyzer/Dockerfile
+    profiles:
+      - full
+    environment:
+      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
+  eval-engine:
+    build:
+      context: ..
+      dockerfile: eval/Dockerfile
+    profiles:
+      - full
+    environment:
+      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+      PULSETRACE_EVAL_TIER_MAX: "2"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     networks:
       - pulsetrace
 
