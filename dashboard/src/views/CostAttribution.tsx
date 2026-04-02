@@ -1,0 +1,153 @@
+import {
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  Legend,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  ResponsiveContainer,
+  CartesianGrid,
+} from "recharts";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "../api/client";
+
+const COLORS = [
+  "#60a5fa", "#34d399", "#f472b6", "#facc15", "#a78bfa",
+  "#fb923c", "#38bdf8", "#4ade80", "#f87171", "#c084fc",
+];
+
+interface Props {
+  sessionId?: string;
+}
+
+export function CostAttribution({ sessionId }: Props) {
+  const { data: agentPage, isLoading } = useQuery({
+    queryKey: ["agents", sessionId],
+    queryFn: () => api.agents.list({ session_id: sessionId, limit: 50 }).then((r) => r.items),
+  });
+
+  const agents = agentPage ?? [];
+  const total = agents.reduce((s, a) => s + a.total_cost_usd, 0);
+
+  const pieData = agents.map((a) => ({
+    name: a.agent_name,
+    value: a.total_cost_usd,
+  }));
+
+  const tableRows = [...agents].sort((a, b) => b.total_cost_usd - a.total_cost_usd);
+
+  // Trend: stub using span count × avg cost as proxy (real trend would come from time-series endpoint)
+  const trendData = tableRows.slice(0, 6).map((a) => ({
+    name: a.agent_name,
+    cost: Number(a.total_cost_usd.toFixed(4)),
+  }));
+
+  if (isLoading) return <p className="p-4 text-slate-400">Loading cost data…</p>;
+
+  return (
+    <div className="flex flex-col gap-6 p-4">
+      <h2 className="text-lg font-semibold text-slate-100">Cost Attribution</h2>
+
+      {agents.length === 0 && <p className="text-slate-400">No agent data available.</p>}
+
+      {agents.length > 0 && (
+        <>
+          <div className="flex flex-wrap gap-6">
+            {/* Pie chart */}
+            <div className="flex-1" style={{ minWidth: 260, maxWidth: 340 }}>
+              <ResponsiveContainer width="100%" height={260}>
+                <PieChart>
+                  <Pie
+                    data={pieData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    outerRadius={100}
+                    label={({ name, percent }) =>
+                      `${name} (${(percent * 100).toFixed(1)}%)`
+                    }
+                  >
+                    {pieData.map((_, i) => (
+                      <Cell key={i} fill={COLORS[i % COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(v: number) => [`$${v.toFixed(5)}`, "cost"]}
+                    contentStyle={{ background: "#1e293b", border: "none", color: "#f1f5f9" }}
+                  />
+                  <Legend wrapperStyle={{ color: "#94a3b8", fontSize: 12 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+
+            {/* Trend line */}
+            <div className="flex-1" style={{ minWidth: 260 }}>
+              <p className="mb-1 text-sm text-slate-400">Per-agent accumulated cost</p>
+              <ResponsiveContainer width="100%" height={240}>
+                <LineChart data={trendData} margin={{ left: 0, right: 8 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                  <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 10 }} />
+                  <YAxis
+                    tickFormatter={(v) => `$${v}`}
+                    tick={{ fill: "#94a3b8", fontSize: 11 }}
+                  />
+                  <Tooltip
+                    formatter={(v: number) => [`$${v}`, "cost"]}
+                    contentStyle={{ background: "#1e293b", border: "none", color: "#f1f5f9" }}
+                  />
+                  <Line type="monotone" dataKey="cost" stroke="#60a5fa" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Table */}
+          <div className="overflow-x-auto rounded-lg border border-slate-700">
+            <table className="w-full text-sm text-slate-300">
+              <thead className="bg-slate-800 text-slate-400">
+                <tr>
+                  <th className="px-4 py-2 text-left">Agent</th>
+                  <th className="px-4 py-2 text-left">Framework</th>
+                  <th className="px-4 py-2 text-right">Spans</th>
+                  <th className="px-4 py-2 text-right">Cost (USD)</th>
+                  <th className="px-4 py-2 text-right">% of Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableRows.map((a, i) => (
+                  <tr
+                    key={a.agent_id}
+                    className={i % 2 === 0 ? "bg-slate-900" : "bg-slate-800/40"}
+                  >
+                    <td className="px-4 py-2 font-medium">{a.agent_name}</td>
+                    <td className="px-4 py-2 text-slate-400">{a.framework}</td>
+                    <td className="px-4 py-2 text-right">{a.span_count}</td>
+                    <td className="px-4 py-2 text-right font-mono">
+                      ${a.total_cost_usd.toFixed(5)}
+                    </td>
+                    <td className="px-4 py-2 text-right">
+                      {total > 0 ? ((a.total_cost_usd / total) * 100).toFixed(1) : "0.0"}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot className="border-t border-slate-700 bg-slate-800 font-semibold">
+                <tr>
+                  <td className="px-4 py-2" colSpan={3}>
+                    Total
+                  </td>
+                  <td className="px-4 py-2 text-right font-mono">${total.toFixed(5)}</td>
+                  <td className="px-4 py-2 text-right">100%</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
