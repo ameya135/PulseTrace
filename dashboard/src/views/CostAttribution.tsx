@@ -49,10 +49,7 @@ export function CostAttribution({ sessionId }: Props) {
   const recommendationQueries = useQueries({
     queries: agents.map((a) => ({
       queryKey: ["routing-recommendation", a.agent_id],
-      queryFn: () =>
-        http
-          .get<RoutingRecommendationResponse>(`/agents/${a.agent_id}/routing-recommendation`)
-          .then((r) => r.data),
+      queryFn: () => api.agents.routingRecommendation(a.agent_id),
       enabled: agents.length > 0,
     })),
   });

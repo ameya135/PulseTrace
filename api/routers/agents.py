@@ -97,10 +97,36 @@ async def get_agent_cost_breakdown(
         entry["total_output_tokens"] += span.get("output_tokens") or 0
         entry["total_cost_usd"] += float(span.get("cost_usd") or 0.0)
 
+    # Compute total cost
+    total_cost_usd = sum(float(span.get("cost_usd") or 0.0) for span in spans)
+
+    # Compute cost-overrun signals
+    from api.pricing import CostOverrunSignal
+
+    cost_overrun_signals: list[dict[str, Any]] = []
+    overrun_threshold = 1.5  # hardcoded for now, will be configurable in Task 2.3
+
+    if total_cost_usd > 0:
+        threshold_usd = 0.01  # default threshold: 1 cent
+        if total_cost_usd > threshold_usd * overrun_threshold:
+            # Get session_id from first span if available
+            session_id = str(spans[0].get("span_id", "unknown")) if spans else "unknown"
+            overrun_ratio = total_cost_usd / threshold_usd
+            signal = CostOverrunSignal(
+                agent_id=agent_id,
+                session_id=session_id,
+                current_cost_usd=total_cost_usd,
+                threshold_usd=threshold_usd,
+                overrun_ratio=overrun_ratio,
+            )
+            cost_overrun_signals.append(signal.__dict__)
+
     return {
         "agent_id": agent_id,
         "spans": spans,
         "model_summary": list(model_totals.values()),
+        "total_cost_usd": total_cost_usd,
+        "cost_overrun_signals": cost_overrun_signals,
     }
 
 
@@ -140,10 +166,10 @@ async def get_agent_routing_recommendation(
         """),
         {"agent_id": agent_id},
     )
-    eval_rows = list(eval_r)
+    eval_rows = [dict(row._mapping) for row in eval_r]
     avg_score: float | None = None
     if eval_rows:
-        raw = eval_rows[0]._mapping.get("avg_score") if hasattr(eval_rows[0], "_mapping") else None
+        raw = eval_rows[0].get("avg_score")
         if raw is not None:
             avg_score = float(raw)
 
@@ -153,8 +179,10 @@ async def get_agent_routing_recommendation(
     if current_model and quality_signal >= 0.8:
         cheaper = get_cheaper_models(current_model, max_price_ratio=0.5)
         if cheaper:
-            # Pick the cheapest among the cheaper alternatives (first in list is fine for now)
-            recommended_model = cheaper[0]
+            # Pick the cheapest among the cheaper alternatives
+            from api.pricing import _combined_price
+
+            recommended_model = min(cheaper, key=_combined_price)
             # Estimate savings based on pricing table
             from api.pricing import PRICING_TABLE
 

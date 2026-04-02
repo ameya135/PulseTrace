@@ -55,7 +55,7 @@ def get_cheaper_models(model: str, max_price_ratio: float = 0.5) -> list[str]:
         return []
     ref_price = _combined_price(model)
     threshold = ref_price * max_price_ratio
-    return [m for m in PRICING_TABLE if m != model and _combined_price(m) <= threshold]
+    return [m for m in PRICING_TABLE if m != model and _combined_price(m) < threshold]
 
 
 @dataclass
