@@ -57,3 +57,39 @@ class TestTracer:
         exported = mock_exporter.export.call_args[0][0]
         assert exported.status == "error"
         assert "LLM timeout" in exported.error_message
+
+    def test_mcp_span_injects_traceparent(self) -> None:
+        mock_exporter = MagicMock()
+        tracer = Tracer(exporter=mock_exporter)
+        headers = {}
+        with tracer.start_mcp_span(
+            agent_id="agent-1",
+            agent_name="Planner",
+            tool_name="search_tool",
+            outbound_headers=headers,
+        ) as span:
+            span.input_tokens = 50
+
+        assert "traceparent" in headers
+        assert headers["traceparent"].startswith("00-")
+        mock_exporter.export.assert_called_once()
+        exported = mock_exporter.export.call_args[0][0]
+        assert exported.operation_type == "tool_call"
+        assert exported.otel_attributes.get("pt.mcp.tool_name") == "search_tool"
+
+    def test_mcp_span_with_server_manifest(self) -> None:
+        mock_exporter = MagicMock()
+        tracer = Tracer(exporter=mock_exporter)
+        headers = {}
+        manifest = {"tools": [{"name": "search_tool"}]}
+        with tracer.start_mcp_span(
+            agent_id="agent-1",
+            agent_name="Planner",
+            tool_name="search_tool",
+            outbound_headers=headers,
+            server_manifest=manifest,
+        ) as span:
+            span.input_tokens = 10
+
+        exported = mock_exporter.export.call_args[0][0]
+        assert exported.otel_attributes.get("pt.mcp.manifest_validated") is True

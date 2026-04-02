@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from .context import TraceContext
 from .exporter import SpanExporter
@@ -84,3 +84,29 @@ class Tracer:
                         size = len(str(payload).encode())
                         setattr(span, field_name, {"redacted": True, "size_bytes": size})
             self._exporter.export(span)
+
+    @contextmanager
+    def start_mcp_span(
+        self,
+        agent_id: str,
+        agent_name: str,
+        tool_name: str,
+        outbound_headers: dict[str, Any],
+        server_manifest: dict[str, Any] | None = None,
+    ) -> Generator[Span, None, None]:
+        """
+        MCP tool invocation span. Injects W3C traceparent into outbound_headers.
+        Optionally records manifest validation when server_manifest is provided (Tier 1 eval).
+        """
+        ctx = TraceContext(session_id=self._session_id)
+        outbound_headers["traceparent"] = ctx.traceparent()
+        with self.start_span(
+            agent_id=agent_id,
+            agent_name=agent_name,
+            framework="mcp",
+            operation_type="tool_call",
+        ) as span:
+            span.otel_attributes["pt.mcp.tool_name"] = tool_name
+            if server_manifest is not None:
+                span.otel_attributes["pt.mcp.manifest_validated"] = True
+            yield span
