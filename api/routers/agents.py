@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db import get_db
+from api.pricing import get_cheaper_models
 
 router = APIRouter(tags=["agents"])
 
@@ -56,3 +57,154 @@ async def get_agent_history(
         {"agent_id": agent_id, "limit": limit},
     )
     return [dict(row._mapping) for row in r]
+
+
+@router.get("/agents/{agent_id}/cost-breakdown")  # type: ignore[misc]
+async def get_agent_cost_breakdown(
+    agent_id: str,
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    """Per-span cost breakdown for an agent, plus a model-level summary."""
+    rows_r = await db.execute(
+        text("""
+            SELECT span_id, start_time, model,
+                   input_tokens, output_tokens, cost_usd
+            FROM spans
+            WHERE agent_id = :agent_id
+            ORDER BY start_time DESC
+            LIMIT :limit
+        """),
+        {"agent_id": agent_id, "limit": limit},
+    )
+    spans = [dict(row._mapping) for row in rows_r]
+
+    # Build per-model summary
+    model_totals: dict[str, dict[str, Any]] = {}
+    for span in spans:
+        model = span.get("model") or "unknown"
+        if model not in model_totals:
+            model_totals[model] = {
+                "model": model,
+                "span_count": 0,
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "total_cost_usd": 0.0,
+            }
+        entry = model_totals[model]
+        entry["span_count"] += 1
+        entry["total_input_tokens"] += span.get("input_tokens") or 0
+        entry["total_output_tokens"] += span.get("output_tokens") or 0
+        entry["total_cost_usd"] += float(span.get("cost_usd") or 0.0)
+
+    return {
+        "agent_id": agent_id,
+        "spans": spans,
+        "model_summary": list(model_totals.values()),
+    }
+
+
+@router.get("/agents/{agent_id}/routing-recommendation")  # type: ignore[misc]
+async def get_agent_routing_recommendation(
+    agent_id: str,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    """Suggest a lower-cost model when quality signal is acceptable (>= 0.8)."""
+    # Get the most-used model in recent 100 spans
+    spans_r = await db.execute(
+        text("""
+            SELECT model, input_tokens, output_tokens, cost_usd
+            FROM spans
+            WHERE agent_id = :agent_id AND model IS NOT NULL
+            ORDER BY start_time DESC
+            LIMIT 100
+        """),
+        {"agent_id": agent_id},
+    )
+    span_rows = [dict(row._mapping) for row in spans_r]
+
+    # Determine dominant model (most frequent)
+    model_counts: dict[str, int] = {}
+    for row in span_rows:
+        m = row.get("model") or "unknown"
+        model_counts[m] = model_counts.get(m, 0) + 1
+    current_model = max(model_counts, key=lambda m: model_counts[m]) if model_counts else None
+
+    # Get average eval score for this agent
+    eval_r = await db.execute(
+        text("""
+            SELECT AVG(er.score) AS avg_score
+            FROM evaluation_results er
+            JOIN spans s ON er.span_id = s.span_id
+            WHERE s.agent_id = :agent_id
+        """),
+        {"agent_id": agent_id},
+    )
+    eval_rows = list(eval_r)
+    avg_score: float | None = None
+    if eval_rows:
+        raw = eval_rows[0]._mapping.get("avg_score") if hasattr(eval_rows[0], "_mapping") else None
+        if raw is not None:
+            avg_score = float(raw)
+
+    quality_signal = avg_score if avg_score is not None else 1.0
+
+    recommendation: dict[str, Any] | None = None
+    if current_model and quality_signal >= 0.8:
+        cheaper = get_cheaper_models(current_model, max_price_ratio=0.5)
+        if cheaper:
+            # Pick the cheapest among the cheaper alternatives (first in list is fine for now)
+            recommended_model = cheaper[0]
+            # Estimate savings based on pricing table
+            from api.pricing import PRICING_TABLE
+
+            if current_model in PRICING_TABLE and recommended_model in PRICING_TABLE:
+                cur_price = sum(PRICING_TABLE[current_model])
+                rec_price = sum(PRICING_TABLE[recommended_model])
+                estimated_savings_pct = round((1 - rec_price / cur_price) * 100, 1)
+            else:
+                estimated_savings_pct = None
+
+            recommendation = {
+                "model": recommended_model,
+                "estimated_savings_pct": estimated_savings_pct,
+                "quality_signal": quality_signal,
+            }
+
+    return {
+        "agent_id": agent_id,
+        "current_model": current_model,
+        "quality_signal": quality_signal,
+        "recommendation": recommendation,
+    }
+
+
+@router.get("/agents/{agent_id}/cost-prediction")  # type: ignore[misc]
+async def get_agent_cost_prediction(
+    agent_id: str,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    """Predict next-execution cost as the average of the last 30 spans' cost_usd values."""
+    rows_r = await db.execute(
+        text("""
+            SELECT cost_usd
+            FROM spans
+            WHERE agent_id = :agent_id AND cost_usd IS NOT NULL
+            ORDER BY start_time DESC
+            LIMIT 30
+        """),
+        {"agent_id": agent_id},
+    )
+    costs = [
+        float(row._mapping["cost_usd"])
+        for row in rows_r
+        if row._mapping.get("cost_usd") is not None
+    ]
+    based_on = len(costs)
+    predicted = sum(costs) / based_on if based_on > 0 else None
+
+    return {
+        "agent_id": agent_id,
+        "predicted_cost_usd": predicted,
+        "based_on_spans": based_on,
+    }

@@ -52,6 +52,48 @@ export interface AgentSummary {
   evaluation_scores: Record<string, number>;
 }
 
+export interface SpanCostRow {
+  span_id: string;
+  start_time: string;
+  model: string | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+}
+
+export interface ModelCostSummary {
+  model: string;
+  span_count: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_cost_usd: number;
+}
+
+export interface AgentCostBreakdown {
+  agent_id: string;
+  spans: SpanCostRow[];
+  model_summary: ModelCostSummary[];
+}
+
+export interface RoutingRecommendation {
+  model: string;
+  estimated_savings_pct: number | null;
+  quality_signal: number;
+}
+
+export interface AgentRoutingRecommendation {
+  agent_id: string;
+  current_model: string | null;
+  quality_signal: number;
+  recommendation: RoutingRecommendation | null;
+}
+
+export interface AgentCostPrediction {
+  agent_id: string;
+  predicted_cost_usd: number | null;
+  based_on_spans: number;
+}
+
 export interface GraphEdge {
   from_agent: string;
   to_agent: string;
@@ -126,6 +168,12 @@ export const api = {
       http.get<PagedResult<AgentSummary>>("/agents", { params }).then((r) => r.data),
     history: (id: string) =>
       http.get<EvaluationResult[]>(`/agents/${id}/history`).then((r) => r.data),
+    costBreakdown: (id: string) =>
+      http.get<AgentCostBreakdown>(`/agents/${id}/cost-breakdown`).then((r) => r.data),
+    routingRecommendation: (id: string) =>
+      http.get<AgentRoutingRecommendation>(`/agents/${id}/routing-recommendation`).then((r) => r.data),
+    costPrediction: (id: string) =>
+      http.get<AgentCostPrediction>(`/agents/${id}/cost-prediction`).then((r) => r.data),
   },
 
   alerts: {

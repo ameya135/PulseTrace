@@ -11,8 +11,8 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from "recharts";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "../api/client";
+import { useQuery, useQueries } from "@tanstack/react-query";
+import { api, http } from "../api/client";
 
 const COLORS = [
   "#60a5fa", "#34d399", "#f472b6", "#facc15", "#a78bfa",
@@ -23,6 +23,19 @@ interface Props {
   sessionId?: string;
 }
 
+interface RoutingRecommendation {
+  model: string;
+  estimated_savings_pct: number | null;
+  quality_signal: number;
+}
+
+interface RoutingRecommendationResponse {
+  agent_id: string;
+  current_model: string | null;
+  quality_signal: number;
+  recommendation: RoutingRecommendation | null;
+}
+
 export function CostAttribution({ sessionId }: Props) {
   const { data: agentPage, isLoading } = useQuery({
     queryKey: ["agents", sessionId],
@@ -31,6 +44,22 @@ export function CostAttribution({ sessionId }: Props) {
 
   const agents = agentPage ?? [];
   const total = agents.reduce((s, a) => s + a.total_cost_usd, 0);
+
+  // Fetch routing recommendations for each agent in parallel
+  const recommendationQueries = useQueries({
+    queries: agents.map((a) => ({
+      queryKey: ["routing-recommendation", a.agent_id],
+      queryFn: () =>
+        http
+          .get<RoutingRecommendationResponse>(`/agents/${a.agent_id}/routing-recommendation`)
+          .then((r) => r.data),
+      enabled: agents.length > 0,
+    })),
+  });
+
+  const recommendations: RoutingRecommendationResponse[] = recommendationQueries
+    .map((q) => q.data)
+    .filter((d): d is RoutingRecommendationResponse => d !== undefined && d.recommendation !== null);
 
   const pieData = agents.map((a) => ({
     name: a.agent_name,
@@ -146,6 +175,55 @@ export function CostAttribution({ sessionId }: Props) {
               </tfoot>
             </table>
           </div>
+
+          {/* Routing Recommendations */}
+          {recommendations.length > 0 && (
+            <div className="mt-2">
+              <h3 className="mb-2 text-sm font-semibold text-slate-300">
+                Routing Recommendations
+              </h3>
+              <p className="mb-3 text-xs text-slate-500">
+                Agents with quality signal &ge; 0.8 where a lower-cost model is available.
+              </p>
+              <div className="overflow-x-auto rounded-lg border border-slate-700">
+                <table className="w-full text-sm text-slate-300">
+                  <thead className="bg-slate-800 text-slate-400">
+                    <tr>
+                      <th className="px-4 py-2 text-left">Agent</th>
+                      <th className="px-4 py-2 text-left">Current Model</th>
+                      <th className="px-4 py-2 text-left">Recommended Model</th>
+                      <th className="px-4 py-2 text-right">Quality Signal</th>
+                      <th className="px-4 py-2 text-right">Est. Savings</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recommendations.map((rec, i) => (
+                      <tr
+                        key={rec.agent_id}
+                        className={i % 2 === 0 ? "bg-slate-900" : "bg-slate-800/40"}
+                      >
+                        <td className="px-4 py-2 font-medium">{rec.agent_id}</td>
+                        <td className="px-4 py-2 font-mono text-slate-400">
+                          {rec.current_model ?? "—"}
+                        </td>
+                        <td className="px-4 py-2 font-mono text-emerald-400">
+                          {rec.recommendation!.model}
+                        </td>
+                        <td className="px-4 py-2 text-right">
+                          {(rec.quality_signal * 100).toFixed(0)}%
+                        </td>
+                        <td className="px-4 py-2 text-right font-semibold text-emerald-400">
+                          {rec.recommendation!.estimated_savings_pct !== null
+                            ? `${rec.recommendation!.estimated_savings_pct.toFixed(1)}%`
+                            : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>
