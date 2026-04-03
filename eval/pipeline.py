@@ -41,7 +41,7 @@ class EvalPipeline:
     - Tier 1: always runs (deterministic, <1ms)
     - Tier 2: runs when Tier 1 is inconclusive (verdict=unknown or confidence<0.8),
               unless PULSETRACE_EVAL_TIER_MAX=1
-    - Tier 3/4: Phase 2 features
+    - Tier 3: runs when Tier 2 is inconclusive AND PULSETRACE_EVAL_TIER_MAX>=3
     """
 
     def __init__(self) -> None:
@@ -54,6 +54,7 @@ class EvalPipeline:
         self._token_stats = TokenStatsEvaluator()
         self._isolation_forest = IsolationForestEvaluator()
         self._tier2_enabled = tier_max >= 2
+        self._tier3_enabled = tier_max >= 3
 
         self._drift_detectors: OrderedDict[str, DriftDetector] = OrderedDict()
         self._drift_lock = threading.Lock()
@@ -65,6 +66,15 @@ class EvalPipeline:
             load_models()
             self._loop_detector = LoopConvergenceDetector(model=get_model("minilm"))
             self._mpnet_model = get_model("mpnet") if tier_max >= 2 else None
+
+        if self._tier3_enabled:
+            from eval.tier3.entailment import EntailmentEvaluator
+            from eval.tier3.faithfulness import FaithfulnessEvaluator
+            from eval.tier3.model_loader import load_tier3_models
+
+            load_tier3_models()
+            self._entailment_evaluator = EntailmentEvaluator()
+            self._faithfulness_evaluator = FaithfulnessEvaluator()
 
     def _get_drift_detector(self, session_id: str) -> DriftDetector:
         """Get or create a DriftDetector for the given session_id (LRU-bounded)."""
@@ -104,10 +114,11 @@ class EvalPipeline:
         forest_result = self._isolation_forest.evaluate(span)
         results.append(forest_result)
 
+        output_text = _extract_output_text(span)
+
         # Tier 2 escalation: check if any Tier 1 result is inconclusive
         if self._tier2_enabled:
             inconclusive = any(r.verdict == "unknown" or r.confidence < 0.8 for r in results)
-            output_text = _extract_output_text(span)
             if inconclusive and output_text is not None:
                 tier2_result = self._loop_detector.check(
                     agent_id=span.agent_id,
@@ -129,5 +140,17 @@ class EvalPipeline:
                     )
                     if drift_result is not None:
                         results.append(drift_result)
+
+        if self._tier3_enabled:
+            tier2_inconclusive = any(
+                r.tier_used == 2 and (r.verdict == "unknown" or r.confidence < 0.7) for r in results
+            )
+            if tier2_inconclusive and output_text is not None:
+                entailment_result = self._entailment_evaluator.evaluate(span)
+                if entailment_result is not None:
+                    results.append(entailment_result)
+                faithfulness_result = self._faithfulness_evaluator.evaluate(span)
+                if faithfulness_result is not None:
+                    results.append(faithfulness_result)
 
         return results

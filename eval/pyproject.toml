@@ -12,6 +12,7 @@ dependencies = [
     "redis[asyncio]>=5.0",
     "scikit-learn>=1.4",
     "sentence-transformers>=2.7",
+    "transformers>=4.38",
 ]
 
 [project.optional-dependencies]
