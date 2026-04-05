@@ -37,6 +37,8 @@ class Span(BaseModel):
     status: Literal["ok", "error", "timeout"] = "ok"
     error_message: str | None = None
     otel_attributes: dict[str, Any] = Field(default_factory=dict)
+    context_events: list[ContextEvent] = Field(default_factory=list)
+    context_snapshot: dict[str, Any] | None = None  # Optional full snapshot
 
     @field_validator("duration_ms")
     @classmethod
@@ -154,6 +156,19 @@ class AgentGraph(BaseModel):
     has_cycle: bool = False
     cycle_paths: list[list[str]] = Field(default_factory=list)
     last_updated: datetime
+
+
+class ContextEvent(BaseModel):
+    event_id: UUID
+    span_id: UUID
+    event_type: Literal["context_write", "context_read", "context_miss"]
+    context_key: str
+    agent_id: str
+    timestamp: datetime
+    value_hash: str | None = None  # SHA-256 for change detection
+    value_preview: str | None = None  # First 100 chars for quick display
+    value_size_bytes: int = 0  # For storage planning
+    found: bool = True  # For context_miss events
 
 
 class CircuitBreakerRule(BaseModel):
