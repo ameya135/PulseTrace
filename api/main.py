@@ -6,7 +6,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.middleware import APIKeyMiddleware
-from api.routers import agents, alerts, circuit_breakers, evaluations, health, sessions, traces
+from api.routers import (
+    agents,
+    alerts,
+    billing,
+    circuit_breakers,
+    evaluations,
+    health,
+    sessions,
+    traces,
+)
 from api.websockets import handlers as ws_handlers
 
 
@@ -27,6 +36,7 @@ def create_app() -> FastAPI:
     app.include_router(evaluations.router, prefix="/api/v1")
     app.include_router(alerts.router, prefix="/api/v1")
     app.include_router(circuit_breakers.router, prefix="/api/v1")
+    app.include_router(billing.router, prefix="/api/v1")
     app.include_router(ws_handlers.router)
     return app
 

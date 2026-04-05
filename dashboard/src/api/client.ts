@@ -138,6 +138,34 @@ export interface PagedResult<T> {
   offset: number;
 }
 
+export interface Tier4ProviderStats {
+  calls: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+export interface Tier4UsageSummary {
+  total_calls: number;
+  total_cost_usd: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  by_provider: Record<string, Tier4ProviderStats>;
+}
+
+export interface Tier4DailyUsage {
+  date: string;
+  calls: number;
+  cost_usd: number;
+  input_tokens: number;
+  output_tokens: number;
+}
+
+export interface Tier4UsageResponse {
+  summary: Tier4UsageSummary;
+  daily: Tier4DailyUsage[];
+}
+
 // ── API helpers ───────────────────────────────────────────────────────────────
 
 export const api = {
@@ -179,5 +207,10 @@ export const api = {
   alerts: {
     list: (params?: { limit?: number; offset?: number; session_id?: string }) =>
       http.get<PagedResult<Alert>>("/alerts", { params }).then((r) => r.data),
+  },
+
+  tier4: {
+    usage: () =>
+      http.get<Tier4UsageResponse>("/evaluations/tier4/usage").then((r) => r.data),
   },
 };

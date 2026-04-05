@@ -8,6 +8,7 @@ import { FailureAnalysis } from "./views/FailureAnalysis";
 import { LoopAlerts } from "./views/LoopAlerts";
 import { CostAttribution } from "./views/CostAttribution";
 import { SessionAnalytics } from "./views/SessionAnalytics";
+import { Tier4Usage } from "./views/Tier4Usage";
 import { SlotRenderer } from "./plugins/registry";
 
 const TABS = [
@@ -17,6 +18,7 @@ const TABS = [
   { id: "alerts", label: "Loop Alerts" },
   { id: "costs", label: "Cost Attribution" },
   { id: "analytics", label: "Session Analytics" },
+  { id: "tier4", label: "Tier 4 Usage" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -150,6 +152,8 @@ export function App() {
         {activeTab === "analytics" && !selectedSessionId && (
           <p className="p-4 text-slate-500">Select a session to view analytics.</p>
         )}
+
+        {activeTab === "tier4" && <Tier4Usage />}
       </main>
     </div>
   );

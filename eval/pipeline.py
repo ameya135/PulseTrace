@@ -15,6 +15,13 @@ logger = logging.getLogger(__name__)
 
 _MAX_DRIFT_SESSIONS = 500
 
+_TIER4_EVAL_TYPES: dict[str, str] = {
+    "open_ended_quality": "quality_regression",
+    "rubric_scoring": "quality_regression",
+    "mathematical_facts": "quality_regression",
+    "complex_reasoning": "quality_regression",
+}
+
 
 def _extract_output_text(span: Span) -> str | None:
     """
@@ -55,6 +62,7 @@ class EvalPipeline:
         self._isolation_forest = IsolationForestEvaluator()
         self._tier2_enabled = tier_max >= 2
         self._tier3_enabled = tier_max >= 3
+        self._tier4_enabled = tier_max >= 4
 
         self._drift_detectors: OrderedDict[str, DriftDetector] = OrderedDict()
         self._drift_lock = threading.Lock()
@@ -75,6 +83,11 @@ class EvalPipeline:
             load_tier3_models()
             self._entailment_evaluator = EntailmentEvaluator()
             self._faithfulness_evaluator = FaithfulnessEvaluator()
+
+        if self._tier4_enabled:
+            from eval.tier4.llm_fallback import LLMFallbackDispatcher
+
+            self._tier4_dispatcher = LLMFallbackDispatcher()
 
     def _get_drift_detector(self, session_id: str) -> DriftDetector:
         """Get or create a DriftDetector for the given session_id (LRU-bounded)."""
@@ -153,4 +166,82 @@ class EvalPipeline:
                 if faithfulness_result is not None:
                     results.append(faithfulness_result)
 
+        if self._tier4_enabled:
+            tier3_inconclusive = any(
+                r.tier_used == 3 and (r.verdict == "unknown" or r.confidence < 0.7) for r in results
+            )
+            tier3_absent_with_inconclusive = not any(r.tier_used == 3 for r in results) and any(
+                r.tier_used <= 2 and (r.verdict == "unknown" or r.confidence < 0.7) for r in results
+            )
+            should_invoke_tier4 = (
+                tier3_inconclusive or tier3_absent_with_inconclusive
+            ) and output_text is not None
+            if should_invoke_tier4:
+                from datetime import UTC, datetime
+                from uuid import uuid4
+
+                from pulsetrace_core.models import EvaluationResult
+
+                task_type = self._infer_tier4_task_type(span, results)
+                if task_type is not None:
+                    context = {
+                        "span_id": str(span.span_id),
+                        "agent_id": span.agent_id,
+                        "agent_name": span.agent_name,
+                        "framework": span.framework,
+                        "operation_type": span.operation_type,
+                        "output_text": output_text,
+                        "tier1_2_3_results": [
+                            {
+                                "tier": r.tier_used,
+                                "verdict": r.verdict,
+                                "score": r.score,
+                                "confidence": r.confidence,
+                                "evaluation_type": r.evaluation_type,
+                            }
+                            for r in results
+                        ],
+                    }
+                    llm_result = self._tier4_dispatcher.dispatch(task_type, context)
+                    if llm_result is not None:
+                        eval_result = EvaluationResult(
+                            result_id=uuid4(),
+                            span_id=span.span_id,
+                            trace_id=span.trace_id,
+                            evaluation_type=_TIER4_EVAL_TYPES.get(task_type, "quality_regression"),
+                            tier_used=4,
+                            score=llm_result["score"],
+                            confidence=llm_result["confidence"],
+                            verdict=llm_result["verdict"],
+                            details={
+                                "reasoning": llm_result.get("reasoning", ""),
+                                "task_type": task_type,
+                                "model": llm_result.get("model", ""),
+                                "provider": llm_result.get("provider", ""),
+                                "latency_ms": llm_result.get("latency_ms", 0.0),
+                            },
+                            model_used=llm_result.get("model"),
+                            latency_ms=llm_result.get("latency_ms", 0.0),
+                            timestamp=datetime.now(tz=UTC),
+                            llm_call_made=True,
+                        )
+                        results.append(eval_result)
+
         return results
+
+    def _infer_tier4_task_type(self, span: Span, results: list[EvaluationResult]) -> str | None:
+        from eval.tier4.llm_fallback import TIER4_TASK_WHITELIST
+
+        eval_types = {r.evaluation_type for r in results}
+        if "faithfulness" in eval_types:
+            task_type = "open_ended_quality"
+            if task_type in TIER4_TASK_WHITELIST:
+                return task_type
+        op = span.operation_type
+        if op == "tool_call":
+            task_type = "complex_reasoning"
+        elif op == "decision":
+            task_type = "rubric_scoring"
+        else:
+            task_type = "open_ended_quality"
+        return task_type if task_type in TIER4_TASK_WHITELIST else None

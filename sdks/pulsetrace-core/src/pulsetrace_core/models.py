@@ -108,7 +108,7 @@ class EvaluationResult(BaseModel):
         "mcp_compliance",
         "quality_regression",
     ]
-    tier_used: Literal[1, 2, 3]
+    tier_used: Literal[1, 2, 3, 4]
     score: float  # 0.0 – 1.0
     confidence: float  # 0.0 – 1.0
     verdict: Literal["pass", "warn", "fail", "unknown"]

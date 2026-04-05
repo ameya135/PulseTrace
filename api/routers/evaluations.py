@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db import get_db
+from eval.tier4.cost_tracker import Tier4CostTracker
 
 router = APIRouter(tags=["evaluations"])
 
@@ -73,4 +74,13 @@ async def list_evaluations(
         "total": total,
         "limit": limit,
         "offset": offset,
+    }
+
+
+@router.get("/evaluations/tier4/usage")  # type: ignore[misc]
+async def tier4_usage() -> dict[str, Any]:
+    tracker = Tier4CostTracker.get_instance()
+    return {
+        "summary": tracker.get_summary(),
+        "daily": tracker.get_daily_usage(),
     }
