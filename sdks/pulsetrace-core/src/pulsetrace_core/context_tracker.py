@@ -1,12 +1,14 @@
 from __future__ import annotations
+
 import hashlib
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Any, Callable
-from uuid import uuid4, UUID
+from typing import Any
+from uuid import UUID, uuid4
 
-from pulsetrace_core.models import ContextEvent, Span
 from pulsetrace_core.exporter import SpanExporter
+from pulsetrace_core.models import ContextEvent
 
 
 class ContextTracker:
@@ -24,7 +26,7 @@ class ContextTracker:
         self,
         exporter: SpanExporter,
         redact_callback: Callable[[Any], Any] | None = None,
-        max_value_size_mb: int = 1
+        max_value_size_mb: int = 1,
     ) -> None:
         self._exporter = exporter
         self._redact_callback = redact_callback
@@ -32,26 +34,28 @@ class ContextTracker:
         self._context_events: list[ContextEvent] = []
         self._context_snapshot: dict[str, Any] = {}
 
-    def _redact_value(self, value: Any, skip_auto_redaction: bool = False) -> tuple[Any, bool]:
+    def _redact_value(
+        self, value: Any, skip_auto_redaction: bool = False
+    ) -> tuple[Any, bool]:  # noqa: ANN401
         """Apply redaction to value. Returns (redacted_value, was_redacted)."""
         # Apply user callback first if provided
         if self._redact_callback is not None and not skip_auto_redaction:
-            value = self._redact_callback(value)
+            value = self._redact_callback(value)  # noqa: ANN401
             # Skip automatic redaction if callback was applied
-            return value, True
+            return value, True  # noqa: ANN401
 
-        if isinstance(value, (str, int, float, bool)):
+        if isinstance(value, str | int | float | bool):
             return self._redact_primitive(value)
-        elif isinstance(value, dict):
+        if isinstance(value, dict):
             return self._redact_dict(value)
-        elif isinstance(value, list):
+        if isinstance(value, list):
             return self._redact_list(value)
-        return value, False
+        return value, False  # noqa: ANN401
 
-    def _redact_primitive(self, value: Any) -> tuple[Any, bool]:
+    def _redact_primitive(self, value: Any) -> tuple[Any, bool]:  # noqa: ANN401
         """Redact primitive values (strings, numbers, etc.)."""
         if not isinstance(value, str):
-            return value, False
+            return value, False  # noqa: ANN401
 
         str_value = str(value)
         redacted = str_value
@@ -61,7 +65,7 @@ class ContextTracker:
                 redacted = pattern.sub("[REDACTED_" + name.upper() + "]", redacted)
                 return redacted, True
 
-        return redacted, False
+        return redacted, False  # noqa: ANN401
 
     def _redact_dict(self, value: dict[str, Any]) -> tuple[dict[str, Any], bool]:
         """Recursively redact dictionary values."""
@@ -71,7 +75,8 @@ class ContextTracker:
         for key, val in value.items():
             # First check if the key itself is a sensitive key
             key_lower = key.lower()
-            if any(sensitive in key_lower for sensitive in ["api_key", "apikey", "secret", "password", "token"]):
+            sensitive_keywords = ["api_key", "apikey", "secret", "password", "token"]
+            if any(sensitive in key_lower for sensitive in sensitive_keywords):
                 redacted_dict[key] = "[REDACTED_SENSITIVE]"
                 any_redacted = True
             else:
@@ -96,14 +101,10 @@ class ContextTracker:
         return redacted_list, any_redacted
 
     def track_write(
-        self,
-        context_key: str,
-        value: Any,
-        agent_id: str,
-        span_id: UUID | None = None
-    ) -> None:
+        self, context_key: str, value: Any, agent_id: str, span_id: UUID | None = None
+    ) -> None:  # noqa: ANN401
         """Track a context write operation."""
-        value_size = self._compute_size(value)
+        value_size = self._compute_size(value)  # noqa: ANN401
 
         # Truncate large values
         if value_size > self._max_value_size:
@@ -111,7 +112,7 @@ class ContextTracker:
                 "__truncated__": True,
                 "__original_size_bytes__": value_size,
                 "__hash__": self._compute_hash(value),
-                "__message__": "Value too large for full capture"
+                "__message__": "Value too large for full capture",
             }
             value_preview = f"[TRUNCATED: {value_size} bytes → hash: {self._compute_hash(value)[:16]}...]"
         else:
@@ -130,18 +131,14 @@ class ContextTracker:
             value_hash=value_hash,
             value_preview=value_preview,
             value_size_bytes=min(value_size, int(self._max_value_size)),
-            found=True
+            found=True,
         )
 
         self._context_events.append(event)
         self._context_snapshot[context_key] = value
 
     def track_read(
-        self,
-        context_key: str,
-        agent_id: str,
-        found: bool,
-        span_id: UUID | None = None
+        self, context_key: str, agent_id: str, found: bool, span_id: UUID | None = None
     ) -> None:
         """Track a context read operation."""
         event = ContextEvent(
@@ -151,7 +148,7 @@ class ContextTracker:
             context_key=context_key,
             agent_id=agent_id,
             timestamp=datetime.now(UTC),
-            found=found
+            found=found,
         )
 
         self._context_events.append(event)
@@ -164,19 +161,21 @@ class ContextTracker:
         """Get all tracked context events."""
         return self._context_events.copy()
 
-    def _compute_hash(self, value: Any) -> str:
+    def _compute_hash(self, value: Any) -> str:  # noqa: ANN401
         """Compute SHA-256 hash of value for change detection."""
         import json
+
         value_str = json.dumps(value, default=str, sort_keys=True)
         return hashlib.sha256(value_str.encode()).hexdigest()
 
-    def _create_preview(self, value: Any) -> str:
+    def _create_preview(self, value: Any) -> str:  # noqa: ANN401
         """Create first 100 characters preview of value."""
         value_str = str(value)
         return value_str[:100] + "..." if len(value_str) > 100 else value_str
 
-    def _compute_size(self, value: Any) -> int:
+    def _compute_size(self, value: Any) -> int:  # noqa: ANN401
         """Compute approximate size of value in bytes."""
         import json
+
         value_str = json.dumps(value, default=str)
         return len(value_str.encode())

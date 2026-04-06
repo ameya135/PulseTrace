@@ -2,13 +2,20 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Literal
-from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+
+class User(BaseModel):
+    user_id: str
+    email: EmailStr
+    display_name: str | None = None
+    created_at: datetime
+    updated_at: datetime
 
 
 class Workspace(BaseModel):
-    workspace_id: UUID
+    workspace_id: str
     name: str
     slug: str
     plan: Literal["free", "pro_starter", "pro_team", "pro_enterprise"] = "free"
@@ -17,24 +24,16 @@ class Workspace(BaseModel):
     updated_at: datetime
 
 
-class User(BaseModel):
-    user_id: UUID
-    email: str
-    display_name: str | None = None
-    created_at: datetime
-    updated_at: datetime
-
-
 class WorkspaceMember(BaseModel):
-    workspace_id: UUID
-    user_id: UUID
+    workspace_id: str
+    user_id: str
     role: Literal["owner", "admin", "member", "viewer"] = "member"
     joined_at: datetime
     user: User | None = None
 
 
 class UsageSummary(BaseModel):
-    workspace_id: UUID
+    workspace_id: str
     span_ingested: int = 0
     eval_run: int = 0
     tier4_call: int = 0
@@ -49,8 +48,8 @@ class DailyUsage(BaseModel):
 
 
 class Subscription(BaseModel):
-    subscription_id: UUID
-    workspace_id: UUID
+    subscription_id: str
+    workspace_id: str
     stripe_subscription_id: str
     stripe_price_id: str
     plan: str
@@ -62,8 +61,8 @@ class Subscription(BaseModel):
 
 
 class WaitlistEntry(BaseModel):
-    entry_id: UUID
-    email: str
+    entry_id: str
+    email: EmailStr
     company: str | None = None
     use_case: str | None = None
     plan_interest: Literal["pro_starter", "pro_team", "pro_enterprise"] | None = None
@@ -80,42 +79,6 @@ class PricingTier(BaseModel):
     tier4_enabled: bool
 
 
-class CreateWorkspaceRequest(BaseModel):
-    name: str
-    slug: str
-
-
-class RegisterRequest(BaseModel):
-    email: str
-    password: str
-    display_name: str | None = None
-
-
-class LoginRequest(BaseModel):
-    email: str
-    password: str
-
-
-class JoinWaitlistRequest(BaseModel):
-    email: str
-    company: str | None = None
-    use_case: str | None = None
-    plan_interest: Literal["pro_starter", "pro_team", "pro_enterprise"] | None = None
-
-
-class TokenResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    user: User
-    workspace: Workspace
-
-
-class CheckoutRequest(BaseModel):
-    price_id: str
-    success_url: str
-    cancel_url: str
-
-
-class CheckoutResponse(BaseModel):
-    checkout_url: str
-    session_id: str
+# Validators from utils
+PasswordValidator = None  # Placeholder - will import from utils when needed
+EmailValidator = None  # Placeholder - will import from utils when needed

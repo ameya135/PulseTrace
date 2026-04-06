@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
-from uuid import uuid4
 from typing import Any
-
-from pulsetrace_core.models import ContextEvent, Span
-from pulsetrace_core.exporter import SpanExporter
-from pulsetrace_core.context_tracker import ContextTracker
 from unittest.mock import Mock
+from uuid import uuid4
+
+from pulsetrace_core.context_tracker import ContextTracker
+from pulsetrace_core.exporter import SpanExporter
+from pulsetrace_core.models import ContextEvent, Span
 
 
 def test_context_event_model_validation() -> None:
@@ -65,7 +65,7 @@ def test_span_with_context_events() -> None:
     assert span.context_events[0].context_key == "test_key"
 
 
-def test_context_tracker_initialization():
+def test_context_tracker_initialization() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
     assert tracker._exporter == mock_exporter
@@ -73,7 +73,7 @@ def test_context_tracker_initialization():
     assert tracker._context_snapshot == {}
 
 
-def test_automatic_redaction_email():
+def test_automatic_redaction_email() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
 
@@ -84,7 +84,7 @@ def test_automatic_redaction_email():
     assert "***@***" in str(redacted) or "REDACTED" in str(redacted)
 
 
-def test_automatic_redaction_api_key():
+def test_automatic_redaction_api_key() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
 
@@ -95,23 +95,23 @@ def test_automatic_redaction_api_key():
     assert "[REDACTED_SENSITIVE]" in str(redacted)
 
 
-def test_user_callback_redaction():
-    def custom_redact(value: Any) -> Any:
+def test_user_callback_redaction() -> None:
+    def custom_redact(value: Any) -> Any:  # noqa: ANN401
         if isinstance(value, dict) and "secret" in value:
-            value["secret"] = "[CUSTOM_REDACTED]"
-        return value
+            value["secret"] = "[CUSTOM_REDACTED]"  # noqa: S105
+        return value  # noqa: ANN401
 
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter, redact_callback=custom_redact)
 
-    test_value = {"secret": "my_secret", "public": "data"}
+    test_value = {"secret": "my_secret", "public": "data"}  # noqa: S105
     redacted = tracker._redact_value(test_value)[0]
 
     assert redacted["secret"] == "[CUSTOM_REDACTED]"
     assert redacted["public"] == "data"
 
 
-def test_no_redaction_needed():
+def test_no_redaction_needed() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
 
@@ -122,7 +122,7 @@ def test_no_redaction_needed():
     assert was_redacted is False
 
 
-def test_track_write_creates_context_event():
+def test_track_write_creates_context_event() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
     span_id = uuid4()
@@ -138,7 +138,7 @@ def test_track_write_creates_context_event():
     assert event.found is True
 
 
-def test_track_read_creates_context_event():
+def test_track_read_creates_context_event() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
     span_id = uuid4()
@@ -153,7 +153,7 @@ def test_track_read_creates_context_event():
     assert event.found is True
 
 
-def test_track_miss_creates_context_event():
+def test_track_miss_creates_context_event() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
     span_id = uuid4()
@@ -166,7 +166,7 @@ def test_track_miss_creates_context_event():
     assert event.found is False
 
 
-def test_get_context_snapshot():
+def test_get_context_snapshot() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter)
 
@@ -178,7 +178,7 @@ def test_get_context_snapshot():
     assert snapshot == {"key1": "value1", "key2": "value2"}
 
 
-def test_large_value_truncation():
+def test_large_value_truncation() -> None:
     mock_exporter = Mock(spec=SpanExporter)
     tracker = ContextTracker(exporter=mock_exporter, max_value_size_mb=0.0001)  # 100 bytes
 

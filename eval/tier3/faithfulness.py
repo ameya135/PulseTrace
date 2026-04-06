@@ -1,7 +1,9 @@
 # eval/tier3/faithfulness.py
 from __future__ import annotations
 
+import logging
 import os
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -9,46 +11,88 @@ from uuid import uuid4
 
 from pulsetrace_core.models import EvaluationResult, Span
 
+from eval.utils.model import get_model_loader
+from eval.utils.text import extract_input_text, extract_output_text, sanitize_for_prompt
+
+logger = logging.getLogger(__name__)
+
 
 class FaithfulnessEvaluator:
-    def __init__(self, pipeline: Any | None = None) -> None:  # noqa: ANN401  # noqa: ANN401
-        self._pipeline = pipeline
+    """Evaluator for fact-checking using MiniCheck model."""
+
+    def __init__(self, pipeline: Any | None = None) -> None:
+        """
+        Initialize the faithfulness evaluator.
+
+        Args:
+            pipeline: Pre-loaded MiniCheck pipeline (if None, will load from shared cache)
+        """
+        if pipeline is None:
+            # Get from shared model loader (thread-safe)
+            self._pipeline_loader = get_model_loader("tier3_minicheck", lambda: self._load_minicheck_pipeline())
+        else:
+            self._pipeline = pipeline
+            self._pipeline_loader = None
+
         self._model_name = os.getenv(
             "PULSETRACE_MINICHECK_MODEL", "lytosome/minicheck-flan-t5-large"
         )
 
-    def _ensure_pipeline(self) -> Any:  # noqa: ANN401  # noqa: ANN401
-        if self._pipeline is None:
-            from transformers import pipeline as hf_pipeline
+    def _load_minicheck_pipeline(self) -> Any:
+        """Load MiniCheck pipeline."""
+        from transformers import pipeline as hf_pipeline
 
-            self._pipeline = hf_pipeline(
-                "text2text-generation",
-                model=self._model_name,
-                device=-1,
-            )
+        return hf_pipeline(
+            "text2text-generation",
+            model=self._model_name,
+            device=-1,
+        )
+
+    def _ensure_pipeline(self) -> Any:
+        """Get or load the pipeline (thread-safe via ModelLoader)."""
+        if self._pipeline_loader:
+            return self._pipeline_loader.get(fallback=None)
         return self._pipeline
 
     def evaluate_claim(self, claim: str, document: str) -> dict[str, Any]:
+        """
+        Evaluate whether a claim is supported by a document.
+
+        Args:
+            claim: The claim to evaluate
+            document: The source document
+
+        Returns:
+            Dictionary with label, score, raw_output, and latency
+        """
         t0 = time.perf_counter()
         pipe = self._ensure_pipeline()
+
+        if pipe is None:
+            logger.warning("MiniCheck pipeline not available, returning unsupported")
+            return {
+                "label": "unsupported",
+                "score": 0.5,
+                "raw_output": "",
+                "latency_ms": (time.perf_counter() - t0) * 1000,
+            }
+
+        # Sanitize inputs to prevent prompt injection
+        claim = sanitize_for_prompt(claim, max_length=1000)
+        document = sanitize_for_prompt(document, max_length=5000)
+
         prompt = (
-            f"Check if the claim is supported by the document.\n"
+            "Check if the claim is supported by the document.\n"
             f"Document: {document}\nClaim: {claim}\nAnswer yes or no:"
         )
+
         raw = pipe(prompt, max_new_tokens=10)
         latency_ms = (time.perf_counter() - t0) * 1000
 
         generated = raw[0]["generated_text"].strip().lower() if raw else ""
 
-        if generated.startswith("yes"):
-            label = "supported"
-            score = 0.9
-        elif generated.startswith("no"):
-            label = "unsupported"
-            score = 0.9
-        else:
-            label = "unsupported"
-            score = 0.5
+        # Robust parsing with case-insensitive matching
+        label, score = self._parse_output(generated)
 
         return {
             "label": label,
@@ -57,15 +101,51 @@ class FaithfulnessEvaluator:
             "latency_ms": latency_ms,
         }
 
-    def evaluate(self, span: Span) -> EvaluationResult | None:
-        from eval.pipeline import _extract_output_text
+    def _parse_output(self, generated: str) -> tuple[str, float]:
+        """
+        Parse MiniCheck output with robust matching.
 
-        output_text = _extract_output_text(span)
+        Args:
+            generated: Generated text from model
+
+        Returns:
+            Tuple of (label, score)
+        """
+        generated_lower = generated.lower().strip()
+
+        # Try various yes/no patterns
+        yes_patterns = ["yes", "yep", "y", "true", "supported"]
+        no_patterns = ["no", "nope", "n", "false", "not supported", "unsupported"]
+
+        for pattern in yes_patterns:
+            if re.search(rf"\b{pattern}\b", generated_lower):
+                return ("supported", 0.9)
+
+        for pattern in no_patterns:
+            if re.search(rf"\b{pattern}\b", generated_lower):
+                return ("unsupported", 0.9)
+
+        # Default to unsupported with lower confidence
+        return ("unsupported", 0.5)
+
+    def evaluate(self, span: Span) -> EvaluationResult | None:
+        """
+        Evaluate a span for faithfulness.
+
+        Args:
+            span: The span to evaluate
+
+        Returns:
+            EvaluationResult or None if evaluation cannot be performed
+        """
+        output_text = extract_output_text(span)
         if output_text is None:
+            logger.debug("No output text found in span")
             return None
 
-        document = self._extract_input_text(span)
+        document = extract_input_text(span)
         if not document:
+            logger.debug("No input text found in span")
             return None
 
         claim = output_text
@@ -74,11 +154,12 @@ class FaithfulnessEvaluator:
         score = result["score"]
         latency_ms = result["latency_ms"]
 
+        # Map labels to verdicts
         if label == "supported":
             verdict = "pass"
             confidence = score
-        else:
-            verdict = "warn"
+        else:  # unsupported
+            verdict = "fail"  # Changed from "warn" for better semantic alignment
             confidence = score
 
         return EvaluationResult(
@@ -90,21 +171,14 @@ class FaithfulnessEvaluator:
             score=score,
             confidence=confidence,
             verdict=verdict,
-            details={"label": label, "raw_output": result["raw_output"]},
+            details={
+                "label": label,
+                "raw_output": result["raw_output"],
+                "claim_length": len(claim),
+                "document_length": len(document),
+            },
             model_used=self._model_name,
             latency_ms=latency_ms,
             timestamp=datetime.now(tz=UTC),
             llm_call_made=False,
         )
-
-    @staticmethod
-    def _extract_input_text(span: Span) -> str | None:
-        payload = span.input_payload
-        if payload is None:
-            return None
-        for key in ("text", "content", "input", "message", "prompt", "query"):
-            value = payload.get(key)
-            if isinstance(value, str):
-                return value
-        parts = [v for v in payload.values() if isinstance(v, str)]
-        return " ".join(parts) if parts else None
