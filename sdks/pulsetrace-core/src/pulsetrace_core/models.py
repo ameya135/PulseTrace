@@ -107,6 +107,7 @@ class EvaluationResult(BaseModel):
         "cost_anomaly",
         "session_degradation",
         "faithfulness",
+        "rag_faithfulness",
         "mcp_compliance",
         "quality_regression",
     ]
@@ -175,7 +176,14 @@ class CircuitBreakerRule(BaseModel):
     rule_id: UUID
     rule_name: str
     description: str | None = None
-    trigger_type: Literal["loop", "cost_overrun", "stall", "error_rate", "quality_threshold"]
+    trigger_type: Literal[
+        "loop",
+        "cost_overrun",
+        "stall",
+        "error_rate",
+        "quality_threshold",
+        "risk_score_threshold",
+    ]
     condition: dict[str, Any]
     action: Literal["halt", "pause_and_alert", "reroute"]
     reroute_graph_id: UUID | None = None
