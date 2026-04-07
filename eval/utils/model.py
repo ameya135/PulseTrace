@@ -4,8 +4,9 @@ import asyncio
 import logging
 import os
 import threading
+from collections.abc import Callable
 from contextlib import contextmanager
-from typing import Any, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -277,7 +278,9 @@ async def load_model_async(name: str, force: bool = False) -> bool:
         True if load succeeded
     """
     loop = asyncio.get_event_loop()
-    return await loop.run_in_executor(None, lambda: load_model(name) if not force else get_model_loader(name).load(force))
+    return await loop.run_in_executor(
+        None, lambda: load_model(name) if not force else get_model_loader(name).load(force)
+    )
 
 
 # Device configuration helper

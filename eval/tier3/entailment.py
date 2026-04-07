@@ -38,14 +38,16 @@ class EntailmentEvaluator:
         Args:
             pipeline: Pre-loaded NLI pipeline (if None, will load from shared cache)
         """
+        self._model_name = os.getenv("PULSETRACE_NLI_MODEL", "cross-encoder/nli-deberta-v3-base")
         if pipeline is not None:
-            # Get from shared model loader (thread-safe)
-            self._pipeline_loader = get_model_loader("tier3_nli", lambda: self._load_nli_pipeline())
-        else:
             self._pipeline = pipeline
             self._pipeline_loader = None
-
-        self._model_name = os.getenv("PULSETRACE_NLI_MODEL", "cross-encoder/nli-deberta-v3-base")
+        else:
+            self._pipeline = None
+            self._pipeline_loader = get_model_loader(
+                "tier3_nli",
+                lambda: self._load_nli_pipeline(),
+            )
 
     def _load_nli_pipeline(self) -> Any:
         """Load NLI pipeline."""
@@ -60,7 +62,7 @@ class EntailmentEvaluator:
 
     def _ensure_pipeline(self) -> Any:
         """Get or load the pipeline (thread-safe via ModelLoader)."""
-        if self._pipeline_loader:
+        if self._pipeline_loader is not None:
             return self._pipeline_loader.get(fallback=None)
         return self._pipeline
 

@@ -53,6 +53,53 @@ interface Props {
   traceId: string;
 }
 
+function RagFaithfulnessPanel({
+  rows,
+}: {
+  rows: Array<{
+    span_id?: string;
+    details?: Record<string, unknown>;
+    score?: number | null;
+  }>;
+}) {
+  return (
+    <div className="mt-6 rounded-lg border border-emerald-800/50 bg-slate-900/80 p-4">
+      <h3 className="mb-2 text-sm font-semibold text-emerald-200">RAG faithfulness</h3>
+      <ul className="space-y-3 text-xs text-slate-300">
+        {rows.map((ev, i) => {
+          const d = ev.details ?? {};
+          const agg = typeof d.aggregate_score === "number" ? d.aggregate_score : ev.score;
+          const ents = Array.isArray(d.hallucinated_entities)
+            ? (d.hallucinated_entities as string[])
+            : [];
+          const bm25 = Array.isArray(d.bm25_scores) ? (d.bm25_scores as number[]) : [];
+          const cos = Array.isArray(d.chunk_cosine_scores) ? (d.chunk_cosine_scores as number[]) : [];
+          return (
+            <li key={i} className="rounded border border-slate-700 bg-slate-950/50 p-2">
+              <div className="font-mono text-[10px] text-slate-500">span {ev.span_id?.slice(0, 8)}…</div>
+              <div className="mt-1 flex flex-wrap gap-2">
+                <span className="text-emerald-300">aggregate {(agg as number)?.toFixed?.(3) ?? agg}</span>
+                {typeof d.supported_claim_ratio === "number" && (
+                  <span>claims {(d.supported_claim_ratio as number).toFixed(2)}</span>
+                )}
+              </div>
+              {bm25.length > 0 && (
+                <div className="mt-1 text-slate-500">BM25: {bm25.map((x) => x.toFixed(2)).join(", ")}</div>
+              )}
+              {cos.length > 0 && (
+                <div className="text-slate-500">cosine: {cos.map((x) => x.toFixed(2)).join(", ")}</div>
+              )}
+              {ents.length > 0 && (
+                <div className="mt-1 text-amber-400">entities not in context: {ents.join(", ")}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
 export function FailureAnalysis({ traceId }: Props) {
   const { data: spans = [], isLoading } = useQuery({
     queryKey: ["spans", traceId],
@@ -60,10 +107,20 @@ export function FailureAnalysis({ traceId }: Props) {
     enabled: !!traceId,
   });
 
+  const { data: evaluations = [] } = useQuery({
+    queryKey: ["evaluations", traceId],
+    queryFn: () => api.traces.evaluations(traceId),
+    enabled: !!traceId,
+  });
+
   if (isLoading) return <p className="p-4 text-slate-400">Loading spans…</p>;
 
   const errorSpans = spans.filter((s) => s.status === "error");
-  if (errorSpans.length === 0) {
+  const ragEvals = evaluations.filter(
+    (e) => (e as { evaluation_type?: string }).evaluation_type === "rag_faithfulness"
+  );
+
+  if (errorSpans.length === 0 && ragEvals.length === 0) {
     return (
       <div className="p-4">
         <h2 className="mb-2 text-lg font-semibold text-slate-100">Failure Analysis</h2>
@@ -77,14 +134,20 @@ export function FailureAnalysis({ traceId }: Props) {
   return (
     <div className="p-4">
       <h2 className="mb-1 text-lg font-semibold text-slate-100">Failure Analysis</h2>
-      <p className="mb-3 text-sm text-red-400">
-        {errorSpans.length} error span{errorSpans.length !== 1 ? "s" : ""} detected
-      </p>
-      <div className="rounded-lg bg-slate-900 p-3">
-        {roots.map((r) => (
-          <TreeNode key={r.span.span_id} node={r} depth={0} />
-        ))}
-      </div>
+      {errorSpans.length > 0 && (
+        <>
+          <p className="mb-3 text-sm text-red-400">
+            {errorSpans.length} error span{errorSpans.length !== 1 ? "s" : ""} detected
+          </p>
+          <div className="rounded-lg bg-slate-900 p-3">
+            {roots.map((r) => (
+              <TreeNode key={r.span.span_id} node={r} depth={0} />
+            ))}
+          </div>
+        </>
+      )}
+      {errorSpans.length === 0 && <p className="mb-3 text-sm text-slate-400">No failing spans.</p>}
+      {ragEvals.length > 0 && <RagFaithfulnessPanel rows={ragEvals} />}
     </div>
   );
 }

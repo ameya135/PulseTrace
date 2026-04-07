@@ -111,8 +111,10 @@ class TestPipelineTier2Escalation:
             # output_payload intentionally absent so _extract_output_text returns None
             # and Tier 2 is not invoked even if Tier 1 results are inconclusive
         )
+        import asyncio
+
         pipeline = EvalPipeline()
-        results = pipeline.evaluate(span)
+        results = asyncio.run(pipeline.evaluate(span))
         # Tier 1 results should be present
         assert len(results) >= 1
         # Tier 2 must not have been invoked (no output text to embed)

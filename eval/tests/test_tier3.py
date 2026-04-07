@@ -231,7 +231,9 @@ class TestPipelineTier3Escalation:
                 input_payload={"text": "test input"},
                 output_payload={"text": "test output"},
             )
-            results = pipeline.evaluate(span)
+            import asyncio
+
+            results = asyncio.run(pipeline.evaluate(span))
             assert not any(r.tier_used == 3 for r in results)
 
     def test_tier3_invoked_when_tier2_inconclusive(self) -> None:
@@ -266,7 +268,9 @@ class TestPipelineTier3Escalation:
             input_payload={"text": "The cat sat on the mat."},
             output_payload={"text": "The cat was sitting on the mat."},
         )
-        results = pipeline.evaluate(span)
+        import asyncio
+
+        results = asyncio.run(pipeline.evaluate(span))
         tier3_results = [r for r in results if r.tier_used == 3]
         assert len(tier3_results) >= 1
 
@@ -280,7 +284,9 @@ class TestPipelineTier3Escalation:
         mock_minicheck_pipe = pipeline._mock_minicheck_pipe
 
         span = make_span()
-        results = pipeline.evaluate(span)
+        import asyncio
+
+        results = asyncio.run(pipeline.evaluate(span))
         tier3_results = [r for r in results if r.tier_used == 3]
         assert len(tier3_results) == 0
         mock_nli_pipe.assert_not_called()

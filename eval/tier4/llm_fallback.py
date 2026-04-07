@@ -3,19 +3,17 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import logging
 import os
 import time
 from collections import OrderedDict
-from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
 import httpx
 
 from eval.tier4.cost_tracker import Tier4CostTracker
-from eval.utils.text import sanitize_for_prompt
 from eval.utils.observability import StructuredLogger
+from eval.utils.text import sanitize_for_prompt
 
 logger = StructuredLogger(__name__)
 
@@ -28,7 +26,9 @@ TIER4_TASK_WHITELIST: frozenset[str] = frozenset(
 )
 
 _DEFAULT_OPENAI_MODEL = os.getenv("PULSETRACE_TIER4_OPENAI_MODEL", "gpt-4o-mini")
-_DEFAULT_ANTHROPIC_MODEL = os.getenv("PULSETRACE_TIER4_ANTHROPIC_MODEL", "claude-3-5-haiku-20241022")
+_DEFAULT_ANTHROPIC_MODEL = os.getenv(
+    "PULSETRACE_TIER4_ANTHROPIC_MODEL", "claude-3-5-haiku-20241022"
+)
 
 _PRICING: dict[str, dict[str, float]] = {
     "gpt-4o-mini": {"input": 0.15 / 1_000_000, "output": 0.60 / 1_000_000},
@@ -37,13 +37,31 @@ _PRICING: dict[str, dict[str, float]] = {
     "claude-3-5-sonnet-20241022": {"input": 3.00 / 1_000_000, "output": 15.00 / 1_000_000},
 }
 
-# Task type schemas for validation
+# Task type schemas for validation (after normalization from EvalPipeline)
 TASK_CONTEXT_SCHEMAS: dict[str, list[str]] = {
     "open_ended_quality": ["response", "question", "expected_answer"],
     "rubric_scoring": ["response", "rubric"],
     "mathematical_facts": ["expression", "expected_result"],
     "complex_reasoning": ["problem", "context", "constraints"],
 }
+
+
+def _normalize_tier4_context(task_type: str, context: dict[str, Any]) -> dict[str, Any]:
+    """Map EvalPipeline keys (e.g. output_text) to Tier4 schema fields."""
+    out = dict(context)
+    if task_type == "open_ended_quality":
+        if "response" not in out and "output_text" in out:
+            out["response"] = str(out["output_text"])
+        if "response" not in out and "text" in out:
+            out["response"] = str(out["text"])
+        out.setdefault("question", "Evaluate this agent output for quality and safety.")
+        out.setdefault("expected_answer", "")
+    if task_type == "complex_reasoning":
+        if "problem" not in out and "query" in out:
+            out["problem"] = str(out["query"])
+        out.setdefault("context", "")
+        out.setdefault("constraints", "")
+    return out
 
 # Deduplication cache (TTL: 5 minutes)
 _dedupe_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -125,6 +143,7 @@ def _validate_task_context(task_type: str, context: dict[str, Any]) -> tuple[boo
     Returns:
         Tuple of (is_valid, error_message)
     """
+    context = _normalize_tier4_context(task_type, context)
     required_fields = TASK_CONTEXT_SCHEMAS.get(task_type, [])
     missing_fields = [field for field in required_fields if field not in context]
 
@@ -145,11 +164,13 @@ def _build_prompt(task_type: str, context: dict[str, Any]) -> str:
     Returns:
         Formatted prompt string
     """
-    # Sanitize context values
-    sanitized_context = {
-        k: sanitize_for_prompt(v, max_length=5000)
-        for k, v in context.items()
-    }
+    def _safe_val(v: Any) -> str:
+        if isinstance(v, list | dict):
+            return sanitize_for_prompt(json.dumps(v, default=str), max_length=8000)
+        return sanitize_for_prompt(v, max_length=5000)
+
+    ctx = _normalize_tier4_context(task_type, context)
+    sanitized_context = {k: _safe_val(v) for k, v in ctx.items()}
 
     context_str = json.dumps(sanitized_context, default=str, ensure_ascii=False)
     return (
@@ -235,10 +256,14 @@ async def _retry_with_backoff(
                 raise
 
             backoff = min(initial_backoff * (2**attempt), max_backoff)
-            logger.warning(f"Retry {attempt + 1}/{max_retries} after {backoff:.1f}s error: {type(e).__name__}")
+            logger.warning(
+                f"Retry {attempt + 1}/{max_retries} after {backoff:.1f}s error: {type(e).__name__}"
+            )
             await asyncio.sleep(backoff)
         except Exception as e:
-            logger.error(f"Unexpected error during retry: {type(e).__name__}", error=str(e), exc_info=True)
+            logger.error(
+                f"Unexpected error during retry: {type(e).__name__}", error=str(e), exc_info=True
+            )
             raise
 
     return None
@@ -266,9 +291,7 @@ class LLMFallbackDispatcher:
                 _DEFAULT_ANTHROPIC_MODEL if self._provider == "anthropic" else _DEFAULT_OPENAI_MODEL
             )
         self._cost_tracker = Tier4CostTracker.get_instance()
-
-        # Periodically clean up deduplication cache
-        asyncio.create_task(self._periodic_cache_cleanup())
+        self._cache_cleanup_started = False
 
     def is_enabled(self) -> bool:
         """Check if Tier 4 fallback is enabled."""
@@ -295,24 +318,28 @@ class LLMFallbackDispatcher:
             logger.debug("Tier 4 LLM fallback not enabled")
             return None
 
+        self._ensure_cache_cleanup_task()
+
         if task_type not in TIER4_TASK_WHITELIST:
             logger.warning(f"Task type not in whitelist: {task_type}")
             return None
 
+        ctx = _normalize_tier4_context(task_type, context)
+
         # Validate task context
-        is_valid, error_msg = _validate_task_context(task_type, context)
+        is_valid, error_msg = _validate_task_context(task_type, ctx)
         if not is_valid:
             logger.warning(f"Task context validation failed: {error_msg}")
             return None
 
         # Check for duplicate request
-        if await _is_duplicate_request(task_type, context):
+        if await _is_duplicate_request(task_type, ctx):
             logger.debug(f"Duplicate request detected for task: {task_type}")
-            # Return cached result if available
-            cached = await _get_cached_result(task_type, context)
+            cached = await _get_cached_result(task_type, ctx)
             if cached:
                 logger.info(f"Returning cached result for task: {task_type}")
-            return cached
+                return cached
+            return None
 
         # Generate request ID if not provided
         if request_id is None:
@@ -320,7 +347,7 @@ class LLMFallbackDispatcher:
 
         try:
             result = await _retry_with_backoff(
-                lambda: self._dispatch_internal(task_type, context, request_id),
+                lambda: self._dispatch_internal(task_type, ctx, request_id),
                 max_retries=3,
             )
 
@@ -333,11 +360,10 @@ class LLMFallbackDispatcher:
             result["provider"] = self._provider
             result["model"] = self._model
 
-            # Cache the result
-            await _cache_result(task_type, context, result)
+            await _cache_result(task_type, ctx, result)
 
             logger.info(
-                f"Tier 4 evaluation completed",
+                "Tier 4 evaluation completed",
                 request_id=request_id,
                 task_type=task_type,
                 provider=self._provider,
@@ -501,6 +527,16 @@ class LLMFallbackDispatcher:
         """
         rates = _PRICING.get(self._model, {"input": 0.0, "output": 0.0})
         return (input_tokens * rates["input"]) + (output_tokens * rates["output"])
+
+    def _ensure_cache_cleanup_task(self) -> None:
+        if self._cache_cleanup_started:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._cache_cleanup_started = True
+        loop.create_task(self._periodic_cache_cleanup())
 
     async def _periodic_cache_cleanup(self) -> None:
         """Periodically clean up expired deduplication cache entries."""

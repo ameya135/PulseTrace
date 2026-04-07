@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import asyncio
 import os
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
@@ -61,7 +62,7 @@ def test_tier4_dispatch_returns_none_when_disabled() -> None:
 
     importlib.reload(llm_fallback)
     dispatcher = llm_fallback.LLMFallbackDispatcher()
-    result = dispatcher.dispatch("open_ended_quality", {"text": "hello"})
+    result = asyncio.run(dispatcher.dispatch("open_ended_quality", {"text": "hello"}))
     assert result is None
 
 
@@ -74,7 +75,7 @@ def test_tier4_dispatch_returns_none_for_unlisted_task(monkeypatch: pytest.Monke
 
     importlib.reload(llm_fallback)
     dispatcher = llm_fallback.LLMFallbackDispatcher()
-    result = dispatcher.dispatch("schema_validation", {"text": "hello"})
+    result = asyncio.run(dispatcher.dispatch("schema_validation", {"text": "hello"}))
     assert result is None
 
 
@@ -109,12 +110,12 @@ def test_tier4_dispatch_returns_parsed_result_for_whitelisted_task(
     mock_response.raise_for_status = MagicMock()
 
     mock_client = MagicMock()
-    mock_client.__enter__ = MagicMock(return_value=mock_client)
-    mock_client.__exit__ = MagicMock(return_value=False)
-    mock_client.post.return_value = mock_response
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.post = AsyncMock(return_value=mock_response)
 
-    with patch("eval.tier4.llm_fallback.httpx.Client", return_value=mock_client):
-        result = dispatcher.dispatch("open_ended_quality", {"text": "hello world"})
+    with patch("eval.tier4.llm_fallback.httpx.AsyncClient", return_value=mock_client):
+        result = asyncio.run(dispatcher.dispatch("open_ended_quality", {"text": "hello world"}))
 
     assert result is not None
     assert result["verdict"] == "pass"
@@ -139,12 +140,12 @@ def test_tier4_dispatch_returns_none_on_api_error(
     dispatcher = llm_fallback.LLMFallbackDispatcher()
 
     mock_client = MagicMock()
-    mock_client.__enter__ = MagicMock(return_value=mock_client)
-    mock_client.__exit__ = MagicMock(return_value=False)
-    mock_client.post.side_effect = Exception("connection timeout")
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.post = AsyncMock(side_effect=Exception("connection timeout"))
 
-    with patch("eval.tier4.llm_fallback.httpx.Client", return_value=mock_client):
-        result = dispatcher.dispatch("open_ended_quality", {"text": "hello world"})
+    with patch("eval.tier4.llm_fallback.httpx.AsyncClient", return_value=mock_client):
+        result = asyncio.run(dispatcher.dispatch("open_ended_quality", {"text": "hello world"}))
 
     assert result is None
 
@@ -180,12 +181,12 @@ def test_tier4_dispatch_anthropic_provider(
     mock_response.raise_for_status = MagicMock()
 
     mock_client = MagicMock()
-    mock_client.__enter__ = MagicMock(return_value=mock_client)
-    mock_client.__exit__ = MagicMock(return_value=False)
-    mock_client.post.return_value = mock_response
+    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+    mock_client.__aexit__ = AsyncMock(return_value=False)
+    mock_client.post = AsyncMock(return_value=mock_response)
 
-    with patch("eval.tier4.llm_fallback.httpx.Client", return_value=mock_client):
-        result = dispatcher.dispatch("complex_reasoning", {"query": "solve x^2+1=0"})
+    with patch("eval.tier4.llm_fallback.httpx.AsyncClient", return_value=mock_client):
+        result = asyncio.run(dispatcher.dispatch("complex_reasoning", {"query": "solve x^2+1=0"}))
 
     assert result is not None
     assert result["verdict"] == "warn"
@@ -295,7 +296,9 @@ class TestPipelineTier4Escalation:
                 start_time=datetime.now(tz=UTC),
                 output_payload={"text": "some output"},
             )
-            results = pipeline.evaluate(span)
+            import asyncio
+
+            results = asyncio.run(pipeline.evaluate(span))
             assert not any(r.tier_used == 4 for r in results)
 
     def test_tier4_invoked_when_tier3_inconclusive(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -321,9 +324,9 @@ class TestPipelineTier4Escalation:
         mock_response.raise_for_status = MagicMock()
 
         mock_client = MagicMock()
-        mock_client.__enter__ = MagicMock(return_value=mock_client)
-        mock_client.__exit__ = MagicMock(return_value=False)
-        mock_client.post.return_value = mock_response
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        mock_client.post = AsyncMock(return_value=mock_response)
 
         from pulsetrace_core.models import EvaluationResult, Span
 
@@ -346,7 +349,7 @@ class TestPipelineTier4Escalation:
         pipeline._tier4_dispatcher._tier_max = 4  # noqa: SLF001
         pipeline._tier4_dispatcher._api_key = "sk-test-123"  # noqa: SLF001
 
-        with patch("eval.tier4.llm_fallback.httpx.Client", return_value=mock_client):
+        async def _run_eval() -> list:
             span = Span(
                 span_id=uuid4(),
                 trace_id=uuid4(),
@@ -358,7 +361,10 @@ class TestPipelineTier4Escalation:
                 start_time=datetime.now(tz=UTC),
                 output_payload={"text": "some output text"},
             )
-            results = pipeline.evaluate(span)
+            return await pipeline.evaluate(span)
+
+        with patch("eval.tier4.llm_fallback.httpx.AsyncClient", return_value=mock_client):
+            results = asyncio.run(_run_eval())
 
         tier4_results = [r for r in results if r.tier_used == 4]
-        assert len(tier4_results) >= 0
+        assert len(tier4_results) >= 1

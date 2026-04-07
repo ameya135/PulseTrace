@@ -29,7 +29,7 @@ class Tier4CostTracker:
     """
 
     _instance: "Tier4CostTracker | None" = None
-    _instance_lock: threading.Lock()
+    _instance_lock = threading.Lock()
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -101,9 +101,13 @@ class Tier4CostTracker:
             total_records=len(self._calls),
         )
 
-        # Persist to database (non-blocking)
         if _PERSISTENCE_ENABLED:
-            asyncio.create_task(self._persist_entry(entry))
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                pass
+            else:
+                loop.create_task(self._persist_entry(entry))
 
     async def _persist_entry(self, entry: dict[str, Any]) -> None:
         """
@@ -380,4 +384,4 @@ class Tier4CostTracker:
                     writer.writerows(self._calls)
 
                 return output.getvalue()
-            else:
+            raise ValueError(f"Unsupported export format: {format!r}")

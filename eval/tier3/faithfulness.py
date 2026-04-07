@@ -29,7 +29,9 @@ class FaithfulnessEvaluator:
         """
         if pipeline is None:
             # Get from shared model loader (thread-safe)
-            self._pipeline_loader = get_model_loader("tier3_minicheck", lambda: self._load_minicheck_pipeline())
+            self._pipeline_loader = get_model_loader(
+                "tier3_minicheck", lambda: self._load_minicheck_pipeline()
+            )
         else:
             self._pipeline = pipeline
             self._pipeline_loader = None

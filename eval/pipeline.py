@@ -89,6 +89,71 @@ class EvalPipeline:
 
             self._tier4_dispatcher = LLMFallbackDispatcher()
 
+        self._rag_pipeline = None  # lazy: eval.rag.pipeline.RAGFaithfulnessPipeline
+
+    def _evaluate_rag(self, span: Span, output_text: str | None) -> EvaluationResult | None:
+        """When payloads include retrieved chunks, run RAG faithfulness (BM25 + claims + NER)."""
+        if output_text is None:
+            return None
+        out = span.output_payload or {}
+        inp = span.input_payload or {}
+        chunks = (
+            out.get("context_chunks")
+            or out.get("retrieved_documents")
+            or inp.get("context_chunks")
+            or inp.get("retrieved_documents")
+        )
+        if not chunks:
+            return None
+        if isinstance(chunks, str):
+            chunks = [chunks]
+        query = str(inp.get("query") or inp.get("user_query") or out.get("query") or "")
+        context_blob = "\n\n".join(str(c) for c in chunks)
+
+        from datetime import UTC, datetime
+        from uuid import uuid4
+
+        from pulsetrace_core.models import EvaluationResult
+
+        from eval.rag.pipeline import RAGFaithfulnessPipeline
+
+        if self._rag_pipeline is None:
+            self._rag_pipeline = RAGFaithfulnessPipeline()
+        r = self._rag_pipeline.run(
+            query=query,
+            chunks=list(chunks),
+            response=output_text,
+            context=context_blob,
+        )
+        agg = r.aggregate_score
+        if agg >= 0.7:
+            verdict: str = "pass"
+        elif agg >= 0.4:
+            verdict = "warn"
+        else:
+            verdict = "fail"
+        return EvaluationResult(
+            result_id=uuid4(),
+            span_id=span.span_id,
+            trace_id=span.trace_id,
+            evaluation_type="rag_faithfulness",
+            tier_used=2,
+            score=min(1.0, max(0.0, agg)),
+            confidence=0.85,
+            verdict=verdict,  # type: ignore[arg-type]
+            details={
+                "bm25_scores": r.bm25_scores,
+                "chunk_cosine_scores": r.chunk_cosine_scores,
+                "supported_claim_ratio": r.claims.supported_ratio,
+                "hallucinated_entities": r.entities.hallucinated_entities,
+                "aggregate_score": r.aggregate_score,
+            },
+            model_used="rag_pipeline",
+            latency_ms=0.0,
+            timestamp=datetime.now(tz=UTC),
+            llm_call_made=False,
+        )
+
     def _get_drift_detector(self, session_id: str) -> DriftDetector:
         """Get or create a DriftDetector for the given session_id (LRU-bounded)."""
         from eval.tier2.drift import DriftDetector
@@ -104,8 +169,8 @@ class EvalPipeline:
             self._drift_detectors.move_to_end(session_id)
             return self._drift_detectors[session_id]
 
-    def evaluate(self, span: Span) -> list[EvaluationResult]:
-        """Run Tier 1. Escalate to Tier 2 for inconclusive results."""
+    async def evaluate(self, span: Span) -> list[EvaluationResult]:
+        """Run Tier 1. Escalate to Tier 2 for inconclusive results. Tier 4 is async."""
         results: list[EvaluationResult] = []
 
         # Schema validation
@@ -116,7 +181,9 @@ class EvalPipeline:
         token_result = self._token_stats.evaluate(span)
         results.append(token_result)
 
-        # Isolation forest
+        # Isolation forest (evaluate before training on this point to avoid leakage)
+        forest_result = self._isolation_forest.evaluate(span)
+        results.append(forest_result)
         self._isolation_forest.fit_one(
             {
                 "cost": float(span.cost_usd or 0.0),
@@ -124,10 +191,12 @@ class EvalPipeline:
                 "duration": float(span.duration_ms or 0.0),
             }
         )
-        forest_result = self._isolation_forest.evaluate(span)
-        results.append(forest_result)
 
         output_text = _extract_output_text(span)
+
+        rag_eval = self._evaluate_rag(span, output_text)
+        if rag_eval is not None:
+            results.append(rag_eval)
 
         # Tier 2 escalation: check if any Tier 1 result is inconclusive
         if self._tier2_enabled:
@@ -202,7 +271,7 @@ class EvalPipeline:
                             for r in results
                         ],
                     }
-                    llm_result = self._tier4_dispatcher.dispatch(task_type, context)
+                    llm_result = await self._tier4_dispatcher.dispatch(task_type, context)
                     if llm_result is not None:
                         eval_result = EvaluationResult(
                             result_id=uuid4(),

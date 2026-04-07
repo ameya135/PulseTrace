@@ -5,7 +5,6 @@ from typing import Any
 
 from pulsetrace_core.models import Span
 
-
 # Common keys to search for text content in payloads
 _INPUT_TEXT_KEYS = (
     "text",
