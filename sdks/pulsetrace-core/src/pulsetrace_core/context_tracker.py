@@ -34,9 +34,7 @@ class ContextTracker:
         self._context_events: list[ContextEvent] = []
         self._context_snapshot: dict[str, Any] = {}
 
-    def _redact_value(
-        self, value: Any, skip_auto_redaction: bool = False
-    ) -> tuple[Any, bool]:  # noqa: ANN401
+    def _redact_value(self, value: Any, skip_auto_redaction: bool = False) -> tuple[Any, bool]:  # noqa: ANN401
         """Apply redaction to value. Returns (redacted_value, was_redacted)."""
         # Apply user callback first if provided
         if self._redact_callback is not None and not skip_auto_redaction:
@@ -114,7 +112,9 @@ class ContextTracker:
                 "__hash__": self._compute_hash(value),
                 "__message__": "Value too large for full capture",
             }
-            value_preview = f"[TRUNCATED: {value_size} bytes → hash: {self._compute_hash(value)[:16]}...]"
+            value_preview = (
+                f"[TRUNCATED: {value_size} bytes → hash: {self._compute_hash(value)[:16]}...]"
+            )
         else:
             redacted_value, _ = self._redact_value(value)
             value_preview = self._create_preview(redacted_value)
@@ -135,7 +135,8 @@ class ContextTracker:
         )
 
         self._context_events.append(event)
-        self._context_snapshot[context_key] = value
+        # Store redacted/safe projection only (never raw secrets)
+        self._context_snapshot[context_key] = redacted_value
 
     def track_read(
         self, context_key: str, agent_id: str, found: bool, span_id: UUID | None = None

@@ -44,9 +44,7 @@ class TestContextDecorators:
                 enable_shared_state_tracking,
             )
         except ImportError as e:
-            raise AssertionError(
-                f"enable_shared_state_tracking decorator not found: {e}"
-            ) from e
+            raise AssertionError(f"enable_shared_state_tracking decorator not found: {e}") from e
 
     def test_get_or_create_tracker_creates_tracker(self) -> None:
         """Test that _get_or_create_tracker creates a ContextTracker instance."""

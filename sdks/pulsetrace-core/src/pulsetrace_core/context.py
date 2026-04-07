@@ -30,9 +30,17 @@ class TraceContext:
         parts = header.split("-")
         if len(parts) != 4 or parts[0] != "00":
             raise ValueError(f"Invalid traceparent: {header}")
+        # W3C parent-id is 8 bytes (16 hex). Store as UUID with those bytes in the high 8 bytes
+        # so traceparent() round-trips: span_id.hex[:16] == parts[2].
+        parent_hex = parts[2]
+        if len(parent_hex) != 16:
+            raise ValueError(f"Invalid traceparent parent id length: {header}")
+        parent_bytes = bytes.fromhex(parent_hex)
+        parent_uuid = uuid.UUID(bytes=parent_bytes + bytes(8))
+
         return cls(
             trace_id=uuid.UUID(parts[1]),
             span_id=uuid.uuid4(),
             session_id=session_id or uuid.uuid4(),
-            parent_span_id=uuid.UUID(parts[2].ljust(32, "0")),
+            parent_span_id=parent_uuid,
         )

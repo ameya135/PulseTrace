@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import os
 from abc import ABC, abstractmethod
 
 from .models import Span
+
+logger = logging.getLogger(__name__)
 
 
 class SpanExporter(ABC):
@@ -34,8 +37,13 @@ class OTLPHTTPExporter(SpanExporter):
         )
         try:
             urllib.request.urlopen(req, timeout=2)  # noqa: S310
-        except Exception:  # noqa: S110
-            pass  # fire-and-forget; never block the agent
+        except Exception:
+            logger.warning(
+                "OTLP export failed for span %s (trace %s)",
+                span.span_id,
+                span.trace_id,
+                exc_info=True,
+            )
 
     def _span_to_otlp(self, span: Span) -> dict[str, object]:
         """Convert PulseTrace Span to OTLP JSON format using pt.* attribute mapping."""
