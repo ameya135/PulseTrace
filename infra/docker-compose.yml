@@ -1,3 +1,6 @@
+# Default `docker compose up` starts: timescaledb, redis, collector (data plane).
+# Profiles: `slim` / `full` add api + dashboard (+ analyzer + eval for `full`).
+# For docs that mention `--profile core`, use default services above or: `docker compose up timescaledb redis collector -d`
 services:
   timescaledb:
     image: timescale/timescaledb:latest-pg16
@@ -41,6 +44,7 @@ services:
       - "4318:4318"
     environment:
       PULSETRACE_REDIS_URL: redis://redis:6379/0
+      PULSETRACE_REDIS_ADDR: redis:6379
       PULSETRACE_BATCH_WINDOW_MS: "100"
     depends_on:
       redis:
@@ -119,6 +123,19 @@ services:
     networks:
       - pulsetrace
 
+  # Phase 3 opt-in: docker compose --profile clickhouse up
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    profiles:
+      - clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - pulsetrace
+
   # Phase 2 opt-in: docker compose --profile tier3 up
   eval-engine-tier3:
     build:
@@ -141,6 +158,7 @@ services:
 volumes:
   pgdata:
   redisdata:
+  clickhouse_data:
 
 networks:
   pulsetrace:
