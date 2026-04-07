@@ -1,0 +1,12 @@
+image:
+  repository: pulsetrace/pulsetrace-ebpf-correlator
+  tag: latest
+  pullPolicy: IfNotPresent
+
+redis:
+  url: redis://redis:6379/0
+
+resources: {}
+
+nodeSelector: {}
+tolerations: []

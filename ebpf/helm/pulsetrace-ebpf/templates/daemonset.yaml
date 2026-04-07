@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: pulsetrace-ebpf
+  labels:
+    app: pulsetrace-ebpf
+spec:
+  selector:
+    matchLabels:
+      app: pulsetrace-ebpf
+  template:
+    metadata:
+      labels:
+        app: pulsetrace-ebpf
+    spec:
+      hostPID: true
+      containers:
+        - name: ebpf-sidecar
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            privileged: true
+          env:
+            - name: PULSETRACE_REDIS_URL
+              value: "{{ .Values.redis.url }}"
+            - name: PULSETRACE_EBPF_ENABLED
+              value: "true"
+          volumeMounts:
+            - name: sys-kernel-debug
+              mountPath: /sys/kernel/debug
+      volumes:
+        - name: sys-kernel-debug
+          hostPath:
+            path: /sys/kernel/debug
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
