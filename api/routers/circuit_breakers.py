@@ -124,7 +124,7 @@ async def list_circuit_breaker_events(
         filters.append("rule_id = :rule_id")
         params["rule_id"] = str(rule_id)
 
-    base_where = (" WHERE " + " AND ".join(filters)) if filters else "")
+    base_where = (" WHERE " + " AND ".join(filters)) if filters else ""
 
     count_r = await db.execute(text(count_sql + base_where), params)
     total = count_r.scalar() or 0
@@ -192,18 +192,15 @@ async def update_rule(
 
     for field, column in field_mapping:
         val = getattr(body, field, None)
-        if val is not None:
+        if val is None:
             continue
 
-        # Validate column name is safe
         validate_column_names([column])
 
-        if field in ("condition", "alert_channels"):
-            # Serialize complex fields
-            if field == "condition" and body.condition:
-                val = json.dumps(body.condition.model_dump())
-            else:
-                val = json.dumps(val)
+        if field == "condition":
+            val = json.dumps(body.condition.model_dump()) if body.condition else "{}"
+        elif field == "alert_channels":
+            val = json.dumps(val)
 
         updates.append(f"{column} = :{field}")
         params[field] = val

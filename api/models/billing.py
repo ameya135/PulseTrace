@@ -3,7 +3,31 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+    display_name: str | None = Field(None, max_length=200)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class CheckoutRequest(BaseModel):
+    price_id: str = Field(..., min_length=1)
+    success_url: str = Field(..., min_length=1)
+    cancel_url: str = Field(..., min_length=1)
+
+
+class JoinWaitlistRequest(BaseModel):
+    email: EmailStr
+    company: str | None = Field(None, max_length=200)
+    use_case: str | None = Field(None, max_length=2000)
+    plan_interest: Literal["pro_starter", "pro_team", "pro_enterprise"] | None = None
 
 
 class User(BaseModel):

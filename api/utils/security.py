@@ -1,16 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 from collections import defaultdict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import wraps
-from typing import Any
 
 from fastapi import HTTPException, Request, status
-from starlette.datastructures import Headers
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse, Response
 
@@ -18,6 +14,7 @@ from starlette.responses import JSONResponse, Response
 @dataclass
 class RateLimitBucket:
     """Rate limit bucket using sliding window algorithm."""
+
     requests: deque[float]
     max_requests: int
     window_seconds: int
@@ -248,9 +245,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
 
         # Permissions Policy
-        response.headers["Permissions-Policy"] = (
-            "geolocation=(), microphone=(), camera=()"
-        )
+        response.headers["Permissions-Policy"] = "geolocation=(), microphone=(), camera=()"
 
         return response
 

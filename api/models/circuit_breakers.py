@@ -5,16 +5,18 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from api.utils.validation import validate_alert_channel, validate_json_schema
-
+from api.utils.validation import validate_alert_channel
 
 # Alert channel formats
-AlertChannel = EmailStr | Literal[
-    "slack:#",
-    "discord:#",
-    "webhook:https://",
-    "webhook:http://",
-]
+AlertChannel = (
+    EmailStr
+    | Literal[
+        "slack:#",
+        "discord:#",
+        "webhook:https://",
+        "webhook:http://",
+    ]
+)
 
 
 # Circuit breaker condition schemas
@@ -41,6 +43,9 @@ class CircuitBreakerCondition(BaseModel):
     min_confidence_threshold: float | None = Field(None, ge=0.0, le=1.0)
     min_score_threshold: float | None = Field(None, ge=0.0, le=1.0)
 
+    # AISPM — fire when computed agent risk score meets/exceeds this threshold (0–1000)
+    max_risk_score: float | None = Field(None, ge=0.0, le=1000.0)
+
     @field_validator("*")
     @classmethod
     def validate_at_least_one(cls, values: dict[str, Any]) -> dict[str, Any]:
@@ -61,6 +66,7 @@ class CircuitBreakerRuleCreate(BaseModel):
         "stall",
         "error_rate",
         "quality_threshold",
+        "risk_score_threshold",
     ]
     condition: CircuitBreakerCondition | None = None
     action: Literal["halt", "pause_and_alert", "reroute"]
@@ -91,14 +97,17 @@ class CircuitBreakerRuleUpdate(BaseModel):
 
     rule_name: str | None = Field(None, min_length=1, max_length=200)
     description: str | None = Field(None, max_length=1000)
-    trigger_type: Literal[
-        "loop",
-        "cost_overrun",
-        "cost_overrun",
-        "stall",
-        "error_rate",
-        "quality_threshold",
-    ] | None = None
+    trigger_type: (
+        Literal[
+            "loop",
+            "cost_overrun",
+            "stall",
+            "error_rate",
+            "quality_threshold",
+            "risk_score_threshold",
+        ]
+        | None
+    ) = None
     condition: CircuitBreakerCondition | None = None
     action: Literal["halt", "pause_and_alert", "reroute"] | None = None
     reroute_graph_id: str | None = None
@@ -137,6 +146,7 @@ class CircuitBreakerRuleResponse(BaseModel):
         "stall",
         "error_rate",
         "quality_threshold",
+        "risk_score_threshold",
     ]
     action: Literal["halt", "pause_and_alert", "reroute"]
     reroute_graph_id: str | None

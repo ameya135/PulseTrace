@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
 
 import bcrypt
 import jwt
@@ -26,8 +27,7 @@ def _validate_jwt_secret() -> None:
     """Validate that JWT secret is properly configured."""
     if JWT_SECRET is None or JWT_SECRET == "pulsetrace-dev-secret-change-in-prod":
         raise ValueError(
-            "JWT_SECRET must be configured. "
-            "Do not use the default secret in production."
+            "JWT_SECRET must be configured. " "Do not use the default secret in production."
         )
 
     if len(JWT_SECRET) < 32:
@@ -83,7 +83,7 @@ def create_access_token(
         JWT token string
     """
     _validate_jwt_secret()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     payload = {
         "sub": user_id,
@@ -93,7 +93,7 @@ def create_access_token(
         "exp": now + timedelta(hours=JWT_EXPIRATION_HOURS),
         "iss": JWT_ISSUER,
         "aud": JWT_AUDIENCE,
-        "jti": str(uuid4())  # JWT ID for revocation tracking
+        "jti": str(uuid4()),  # JWT ID for revocation tracking
     }
 
     if additional_claims:
@@ -118,19 +118,24 @@ def decode_access_token(token: str) -> dict:
     _validate_jwt_secret()
 
     try:
-        payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM], options={
-            "require": ["exp", "iat", "iss", "aud"],
-        })
+        payload = jwt.decode(
+            token,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={
+                "require": ["exp", "iat", "iss", "aud"],
+            },
+        )
         return payload
     except jwt.ExpiredSignatureError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has expired",
         )
-    except jwt.InvalidTokenError as e:
+    except jwt.InvalidTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token: {str(e)}",
+            detail="Invalid or malformed token",
         )
 
 
@@ -179,6 +184,7 @@ def require_role(*roles: str):
     Returns:
         Dependency function that checks user role
     """
+
     async def _check(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
         if current_user["role"] not in roles:
             raise HTTPException(
@@ -202,7 +208,7 @@ def create_refresh_token(user_id: str, workspace_id: str) -> str:
         Refresh token string
     """
     _validate_jwt_secret()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     payload = {
         "sub": user_id,

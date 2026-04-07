@@ -11,6 +11,7 @@ from functools import wraps
 from typing import Any
 
 from fastapi import Request
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response
 
 
@@ -28,7 +29,7 @@ class StructuredLogger:
         self._logger = logging.getLogger(name)
         self._context: dict[str, Any] = {}
 
-    def with_context(self, **kwargs: Any) -> "StructuredLogger":
+    def with_context(self, **kwargs: Any) -> StructuredLogger:
         """Add context to this logger instance."""
         new_logger = StructuredLogger(self._logger.name)
         new_logger._context = {**self._context, **kwargs}
@@ -88,7 +89,9 @@ class MetricsStore:
         self._histograms: defaultdict[str, list[float]] = defaultdict(list)
         self._lock = asyncio.Lock()
 
-    async def increment(self, name: str, value: int = 1, tags: dict[str, str] | None = None) -> None:
+    async def increment(
+        self, name: str, value: int = 1, tags: dict[str, str] | None = None
+    ) -> None:
         """Increment a counter metric."""
         key = self._make_key(name, tags)
         async with self._lock:
@@ -199,7 +202,9 @@ def track_metrics(metric_name: str, tags: dict[str, str] | None = None):
                 return result
             except Exception as e:
                 # Track failure
-                await _metrics.increment(f"{metric_name}.error", tags={**(tags or {}), "error": type(e).__name__})
+                await _metrics.increment(
+                    f"{metric_name}.error", tags={**(tags or {}), "error": type(e).__name__}
+                )
                 raise
             finally:
                 # Track duration
@@ -242,10 +247,18 @@ def traced(span_name: str):
 # Request context extraction
 def extract_request_context(request: Request) -> dict[str, Any]:
     """Extract structured context from a FastAPI request."""
+    sensitive_keys = frozenset(
+        {"token", "access_token", "refresh_token", "code", "password", "secret", "api_key"}
+    )
+    raw_q = dict(request.query_params)
+    safe_q = {
+        k: ("[redacted]" if k.lower() in sensitive_keys else v)
+        for k, v in raw_q.items()
+    }
     context: dict[str, Any] = {
         "method": request.method,
         "path": request.url.path,
-        "query_params": dict(request.query_params),
+        "query_params": safe_q,
     }
 
     # Add auth info if available

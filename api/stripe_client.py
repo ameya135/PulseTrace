@@ -13,7 +13,12 @@ STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
 STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
 STRIPE_API_BASE = "https://api.stripe.com/v1"
 
-_DEV_MODE = not STRIPE_SECRET_KEY
+# Only for explicit local testing — never enable in production
+_ALLOW_UNSIGNED_WEBHOOKS = os.getenv("PULSETRACE_STRIPE_ALLOW_UNSIGNED_WEBHOOKS", "").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 
 class StripeClient:
@@ -31,7 +36,7 @@ class StripeClient:
         success_url: str,
         cancel_url: str,
     ) -> dict[str, Any]:
-        if _DEV_MODE:
+        if not STRIPE_SECRET_KEY:
             return {
                 "url": f"https://checkout.stripe.dev/mock?workspace={workspace_id}",
                 "id": f"cs_dev_{workspace_id[:8]}",
@@ -49,25 +54,25 @@ class StripeClient:
         return {"url": session["url"], "id": session["id"]}
 
     async def handle_webhook(self, payload: bytes, signature: str) -> dict[str, Any]:
-        if _DEV_MODE:
+        if STRIPE_WEBHOOK_SECRET and self._verify_signature(payload, signature):
+            event = json.loads(payload)
+            return {
+                "event_type": event.get("type", "unknown"),
+                "data": event.get("data", {}),
+                "processed": True,
+            }
+
+        if _ALLOW_UNSIGNED_WEBHOOKS:
             body = json.loads(payload)
             return {"event_type": body.get("type", "unknown"), "processed": True}
 
         if not STRIPE_WEBHOOK_SECRET:
             raise ValueError("STRIPE_WEBHOOK_SECRET not configured")
 
-        if not self._verify_signature(payload, signature):
-            raise ValueError("Invalid webhook signature")
-
-        event = json.loads(payload)
-        return {
-            "event_type": event.get("type", "unknown"),
-            "data": event.get("data", {}),
-            "processed": True,
-        }
+        raise ValueError("Invalid webhook signature")
 
     async def get_subscription(self, subscription_id: str) -> dict[str, Any]:
-        if _DEV_MODE:
+        if not STRIPE_SECRET_KEY:
             return {
                 "id": subscription_id,
                 "status": "active",
@@ -87,6 +92,13 @@ class StripeClient:
 
         timestamp = sig_map.get("t", "")
         expected_sig = sig_map.get("v1", "")
+
+        try:
+            ts_int = int(timestamp)
+            if abs(int(time.time()) - ts_int) > 300:
+                return False
+        except ValueError:
+            return False
 
         signed_payload = f"{timestamp}.{payload.decode()}".encode()
         computed = hmac.new(

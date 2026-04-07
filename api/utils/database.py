@@ -8,17 +8,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 # Whitelist of safe column names for dynamic SQL queries
 # Prevents SQL injection when building dynamic queries
-SAFE_COLUMN_WHITELIST = frozenset({
-    "rule_name",
-    "description",
-    "trigger_type",
-    "condition",
-    "action",
-    "reroute_graph_id",
-    "alert_channels",
-    "enabled",
-    "updated_at",
-})
+SAFE_COLUMN_WHITELIST = frozenset(
+    {
+        "rule_name",
+        "description",
+        "trigger_type",
+        "condition",
+        "action",
+        "reroute_graph_id",
+        "alert_channels",
+        "enabled",
+        "updated_at",
+    }
+)
 
 
 def is_safe_column_name(name: str) -> bool:

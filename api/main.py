@@ -8,78 +8,51 @@ from api.middleware import (
     SecurityHeadersMiddleware,
 )
 from api.routers import (
+    agents,
+    aispm,
+    alerts,
     billing,
     circuit_breakers,
-    eval,
-    status,
+    context_events,
+    evaluations,
+    health,
+    sessions,
     traces,
-    users,
 )
+from api.websockets import handlers as ws_handlers
 
-app = FastAPI(
-    title="PulseTrace API",
-    description="Multi-Agent Observability Platform - Cost-Efficient Hybrid Evaluation",
-    version="1.0.0",
-)
 
-# Global middleware instances
-api_key_middleware = APIKeyMiddleware()
-response_time_middleware = ResponseTimeMiddleware()
-security_headers_middleware = SecurityHeadersMiddleware()
+def create_app() -> FastAPI:
+    """Application factory for tests and production."""
+    app = FastAPI(
+        title="PulseTrace API",
+        description="Multi-Agent Observability Platform - Cost-Efficient Hybrid Evaluation",
+        version="1.0.0",
+    )
 
-# Register middlewares (order matters!)
-app.add_middleware(api_key_middleware)
-app.add_middleware(security_headers_middleware)
-app.add_middleware(response_time_middleware)
+    app.add_middleware(APIKeyMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(ResponseTimeMiddleware)
 
-# Health check endpoint
-@app.get("/api/v1/health")
-async def health_check() -> dict[str, str]:
-    """Health check endpoint."""
-    return {
-        "status": "healthy",
-        "service": "pulsetrace-api",
-        "version": "1.0.0",
-    }
+    app.include_router(billing.router, prefix="/api/v1/billing", tags=["billing"])
+    app.include_router(aispm.router, prefix="/api/v1", tags=["aispm"])
+    app.include_router(circuit_breakers.router, prefix="/api/v1", tags=["circuit-breakers"])
+    app.include_router(context_events.router, prefix="/api/v1", tags=["context-events"])
+    app.include_router(evaluations.router, prefix="/api/v1", tags=["evaluations"])
+    app.include_router(health.router, prefix="/api/v1", tags=["health"])
+    app.include_router(traces.router, prefix="/api/v1", tags=["traces"])
+    app.include_router(agents.router, prefix="/api/v1", tags=["agents"])
+    app.include_router(sessions.router, prefix="/api/v1", tags=["sessions"])
+    app.include_router(alerts.router, prefix="/api/v1", tags=["alerts"])
+    app.include_router(ws_handlers.router, prefix="/api/v1")
 
-# Status endpoint
-@app.get("/api/v1/status")
-async def status_check() -> dict[str, Any]:
-    """Status check endpoint."""
-    return {
-        "status": "operational",
-        "services": {
-            "api": "operational",
-            "database": "operational",
-            "redis": "operational",
-            "eval_tier1": "operational",
-            "eval_tier2": "operational",
-            "eval_tier3": "operational",
-            "eval_tier4": "operational",
-        },
-    }
+    return app
 
-# Include routers
-app.include_router(billing.router, prefix="/api/v1/billing", tags=["billing"])
-app.include_router(circuit_breakers.router, prefix="/api/v1", tags=["circuit-breakers"])
-app.include_router(eval.router, prefix="/api/v1", tags=["eval"])
-app.include_router(status.router, prefix="/api/v1", tags=["status"])
-app.include_router(traces.router, prefix="/api/v1", tags=["traces"])
-app.include_router(users.router, prefix="/api/v1", tags=["users"])
 
-# CORS middleware (placeholder - configure as needed)
-# from fastapi.middleware.cors import CORSMiddleware
-# app.add_middleware(
-#     CORSMiddleware(
-#         allow_origins=["*"],
-#         allow_credentials=True,
-#         allow_methods=["*"],
-#         allow_headers=["*"],
-#     )
-# )
+app = create_app()
 
 
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run("api.main:app", host="0.0.0.0", port=8000)
