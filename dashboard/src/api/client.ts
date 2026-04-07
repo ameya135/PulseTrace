@@ -166,6 +166,37 @@ export interface Tier4UsageResponse {
   daily: Tier4DailyUsage[];
 }
 
+export interface MemoryMapResponse {
+  session_id: string;
+  agents: string[];
+  keys: string[];
+  matrix: Record<string, Record<string, string>>;
+  timeline: Array<Record<string, unknown>>;
+}
+
+export interface AISPMRiskRow {
+  agent_id: string;
+  risk_score: number;
+  profile: Record<string, unknown>;
+}
+
+export interface AISPMViolation {
+  agent_id: string;
+  risk_score: number;
+  action: string;
+  policy: string | null;
+}
+
+export interface AISPMDashboardResponse {
+  risk_scores: AISPMRiskRow[];
+  policy_violations: AISPMViolation[];
+  summary: {
+    agent_count: number;
+    max_risk_score: number;
+    policy_count: number;
+  };
+}
+
 // ── API helpers ───────────────────────────────────────────────────────────────
 
 export const api = {
@@ -212,5 +243,31 @@ export const api = {
   tier4: {
     usage: () =>
       http.get<Tier4UsageResponse>("/evaluations/tier4/usage").then((r) => r.data),
+  },
+
+  context: {
+    memoryMap: (sessionId: string) =>
+      http.get<MemoryMapResponse>(`/context-events/memory-map/${sessionId}`).then((r) => r.data),
+    list: (params?: { span_id?: string; session_id?: string; limit?: number; offset?: number }) =>
+      http
+        .get<{ items: unknown[]; total: number; limit: number; offset: number }>("/context-events", {
+          params,
+        })
+        .then((r) => r.data),
+  },
+
+  aispm: {
+    dashboard: () => http.get<AISPMDashboardResponse>("/aispm/dashboard").then((r) => r.data),
+    riskScores: () =>
+      http.get<{ items: AISPMRiskRow[]; total: number }>("/aispm/risk-scores").then((r) => r.data),
+    blastRadius: (agentId: string, traceId?: string) =>
+      http
+        .get<{
+          agent_id: string;
+          affected_agents: string[];
+          severity: string;
+          edges: Array<{ from_agent: string; to_agent: string }>;
+        }>(`/aispm/blast-radius/${agentId}`, { params: traceId ? { trace_id: traceId } : {} })
+        .then((r) => r.data),
   },
 };

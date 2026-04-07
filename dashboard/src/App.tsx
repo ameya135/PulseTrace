@@ -9,6 +9,8 @@ import { LoopAlerts } from "./views/LoopAlerts";
 import { CostAttribution } from "./views/CostAttribution";
 import { SessionAnalytics } from "./views/SessionAnalytics";
 import { Tier4Usage } from "./views/Tier4Usage";
+import { MemoryMap } from "./views/MemoryMap";
+import { AISPMRisk } from "./views/AISPMRisk";
 import { SlotRenderer } from "./plugins/registry";
 
 const TABS = [
@@ -19,6 +21,8 @@ const TABS = [
   { id: "costs", label: "Cost Attribution" },
   { id: "analytics", label: "Session Analytics" },
   { id: "tier4", label: "Tier 4 Usage" },
+  { id: "memory", label: "Memory Map" },
+  { id: "aispm", label: "Security (AISPM)" },
 ] as const;
 
 type TabId = (typeof TABS)[number]["id"];
@@ -154,6 +158,15 @@ export function App() {
         )}
 
         {activeTab === "tier4" && <Tier4Usage />}
+
+        {activeTab === "memory" && selectedSessionId && (
+          <MemoryMap sessionId={selectedSessionId} />
+        )}
+        {activeTab === "memory" && !selectedSessionId && (
+          <p className="p-4 text-slate-500">Select a session to view shared-state memory map.</p>
+        )}
+
+        {activeTab === "aispm" && <AISPMRisk />}
       </main>
     </div>
   );
