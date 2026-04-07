@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 from concurrent import futures
 from typing import TYPE_CHECKING
@@ -43,11 +42,7 @@ class OTLPGRPCReceiver(trace_service_pb2_grpc.TraceServiceServicer):  # type: ig
                         }
                     )
         if spans:
-            loop = asyncio.new_event_loop()
-            try:
-                loop.run_until_complete(self._publisher.publish(spans))
-            finally:
-                loop.close()
+            self._publisher.publish_blocking(spans)
         return trace_service_pb2.ExportTraceServiceResponse()
 
 

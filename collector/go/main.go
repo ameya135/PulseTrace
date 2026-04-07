@@ -3,8 +3,10 @@ package main
 import (
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -13,7 +15,7 @@ import (
 )
 
 func main() {
-	redisAddr := getenv("PULSETRACE_REDIS_ADDR", "redis:6379")
+	redisAddr := resolveRedisAddr()
 	httpPort := getenv("PULSETRACE_HTTP_PORT", "4318")
 	grpcPort := getenvInt("PULSETRACE_GRPC_PORT", 4317)
 
@@ -45,6 +47,17 @@ func main() {
 	if err := http.ListenAndServe(addr, mux); err != nil {
 		log.Fatalf("HTTP server error: %v", err)
 	}
+}
+
+// resolveRedisAddr prefers PULSETRACE_REDIS_URL (e.g. redis://redis:6379/0) then PULSETRACE_REDIS_ADDR.
+func resolveRedisAddr() string {
+	if raw := strings.TrimSpace(os.Getenv("PULSETRACE_REDIS_URL")); raw != "" {
+		u, err := url.Parse(raw)
+		if err == nil && u.Host != "" {
+			return u.Host
+		}
+	}
+	return getenv("PULSETRACE_REDIS_ADDR", "redis:6379")
 }
 
 func getenv(key, fallback string) string {

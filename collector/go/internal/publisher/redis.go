@@ -38,9 +38,27 @@ func NewRedisPublisherWithClient(client *redis.Client) *RedisPublisher {
 	return &RedisPublisher{client: client}
 }
 
+func enrichOperationType(span map[string]interface{}) {
+	if _, ok := span["operationType"]; ok {
+		return
+	}
+	if v := getAttr(span, "pt.operation.type"); v != nil {
+		if s, ok := v.(string); ok {
+			span["operationType"] = s
+			return
+		}
+	}
+	if v := getAttr(span, "gen_ai.operation.name"); v != nil {
+		if s, ok := v.(string); ok {
+			span["operationType"] = s
+		}
+	}
+}
+
 func (p *RedisPublisher) Publish(ctx context.Context, spans []map[string]interface{}) error {
 	pipe := p.client.Pipeline()
 	for _, span := range spans {
+		enrichOperationType(span)
 		data, err := json.Marshal(span)
 		if err != nil {
 			continue
@@ -61,12 +79,18 @@ func (p *RedisPublisher) Publish(ctx context.Context, spans []map[string]interfa
 }
 
 func (p *RedisPublisher) publishEvent(ctx context.Context, pipe redis.Pipeliner, span map[string]interface{}) {
+	eventType := getAttr(span, "pt.operation.type")
+	if eventType == nil {
+		if op, ok := span["operationType"].(string); ok {
+			eventType = op
+		}
+	}
 	event := map[string]interface{}{
 		"span_id":         span["spanId"],
 		"trace_id":        span["traceId"],
 		"session_id":      getAttr(span, "pt.session.id"),
 		"agent_id":        getAttr(span, "pt.agent.id"),
-		"event_type":      getAttr(span, "operation_type"),
+		"event_type":      eventType,
 		"target_agent_id": getAttr(span, "pt.handoff.target"),
 	}
 	data, _ := json.Marshal(event)
