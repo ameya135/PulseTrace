@@ -75,3 +75,39 @@ async def test_reports_write_status_per_backend() -> None:
     dw = DualWriter(clickhouse=ch, primary_write_spans=primary)
     status = await dw.write_spans([_span()])
     assert status.clickhouse_rows == 1
+
+
+@pytest.mark.asyncio
+async def test_writes_evaluation_results_to_primary_and_clickhouse() -> None:
+    primary_eval_calls: list[list] = []
+
+    async def primary_eval(rows: list) -> None:
+        primary_eval_calls.append(rows)
+
+    ch = MagicMock(spec=ClickHouseAdapter)
+    ch.is_configured.return_value = True
+    ch.write_evaluation_results.return_value = WriteResult(rows_written=1)
+
+    er = {
+        "result_id": str(uuid4()),
+        "span_id": str(uuid4()),
+        "trace_id": str(uuid4()),
+        "evaluation_type": "cost_anomaly",
+        "tier_used": 1,
+        "score": 1.0,
+        "confidence": 1.0,
+        "verdict": "pass",
+        "timestamp": "2026-01-01T00:00:00Z",
+    }
+
+    dw = DualWriter(
+        clickhouse=ch,
+        primary_write_evaluations=primary_eval,
+    )
+    status = await dw.write_evaluation_results([er])
+    assert len(primary_eval_calls) == 1
+    assert primary_eval_calls[0][0]["evaluation_type"] == "cost_anomaly"
+    assert status.timescale_ok is True
+    assert status.clickhouse_ok is True
+    assert status.clickhouse_rows == 1
+    ch.write_evaluation_results.assert_called_once()

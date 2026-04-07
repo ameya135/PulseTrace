@@ -97,6 +97,19 @@ async def _latest_graph_edges(db: AsyncSession) -> list[tuple[str, str]]:
     return _parse_edges(row)
 
 
+async def _agent_access_scopes(db: AsyncSession) -> dict[str, str]:
+    """Latest observed access scope per agent from otel_attributes."""
+    r = await db.execute(
+        text("""
+            SELECT DISTINCT ON (agent_id) agent_id,
+                COALESCE(otel_attributes->>'pt.agent.access_scope', 'read_only') AS access_scope
+            FROM spans
+            ORDER BY agent_id, start_time DESC
+        """)
+    )
+    return {str(row["agent_id"]): str(row["access_scope"]) for row in r.mappings()}
+
+
 async def _compute_all_risk_scores(db: AsyncSession) -> dict[str, Any]:
     eval_r = await db.execute(
         text("""
@@ -116,6 +129,7 @@ async def _compute_all_risk_scores(db: AsyncSession) -> dict[str, Any]:
     )
     edges = await _latest_graph_edges(db)
     tool_by_agent = await _aggregate_span_tool_rows(db)
+    scope_by_agent = await _agent_access_scopes(db)
 
     items: list[dict[str, Any]] = []
     for row in eval_r.mappings():
@@ -124,12 +138,13 @@ async def _compute_all_risk_scores(db: AsyncSession) -> dict[str, Any]:
         avg_score = float(row["avg_score"] or 1.0)
         downstream = _downstream_count(agent_id, edges)
         tools = tool_by_agent.get(agent_id, [])
+        access_scope = scope_by_agent.get(agent_id, "read_only")
         profile = AgentRiskProfile(
             agent_id=agent_id,
             tool_permissions=tools,
             historical_error_rate=err_rate,
             avg_eval_score=avg_score,
-            access_scope="read_only",
+            access_scope=access_scope,
             downstream_agent_count=downstream,
         )
         score = _risk_scorer.compute(profile)
@@ -142,6 +157,7 @@ async def _compute_all_risk_scores(db: AsyncSession) -> dict[str, Any]:
                     "avg_eval_score": avg_score,
                     "downstream_agent_count": downstream,
                     "tool_permissions": tools,
+                    "access_scope": access_scope,
                 },
             }
         )
@@ -188,6 +204,18 @@ async def get_risk_score(
         {"aid": agent_id},
     )
     tools = [str(x[0]) for x in tool_r.fetchall() if x[0]]
+    scope_r = await db.execute(
+        text(
+            """
+            SELECT COALESCE(otel_attributes->>'pt.agent.access_scope', 'read_only') AS access_scope
+            FROM spans WHERE agent_id = :aid
+            ORDER BY start_time DESC LIMIT 1
+            """
+        ),
+        {"aid": agent_id},
+    )
+    scope_maps = scope_r.mappings().all()
+    access_scope = str(scope_maps[0]["access_scope"]) if scope_maps else "read_only"
     downstream = _downstream_count(agent_id, edges)
     err_rate = float(row["err_rate"] or 0.0)
     avg_score = float(row["avg_score"] or 1.0)
@@ -196,7 +224,7 @@ async def get_risk_score(
         tool_permissions=tools,
         historical_error_rate=err_rate,
         avg_eval_score=avg_score,
-        access_scope="read_only",
+        access_scope=access_scope,
         downstream_agent_count=downstream,
     )
     score = _risk_scorer.compute(profile)
@@ -208,6 +236,7 @@ async def get_risk_score(
             "avg_eval_score": avg_score,
             "downstream_agent_count": downstream,
             "tool_permissions": tools,
+            "access_scope": access_scope,
         },
     }
 
@@ -289,7 +318,15 @@ async def aispm_dashboard(
     items = scores_resp["items"]
     violations: list[dict[str, Any]] = []
     for it in items:
-        decision = _policy_engine.evaluate(it["agent_id"], float(it["risk_score"]))
+        tools = list(it.get("profile", {}).get("tool_permissions") or [])
+        tool_count = len(set(tools))
+        access_scope = str(it.get("profile", {}).get("access_scope") or "read_only")
+        decision = _policy_engine.evaluate(
+            it["agent_id"],
+            float(it["risk_score"]),
+            tool_permission_count=tool_count,
+            access_scope=access_scope,
+        )
         if decision.action != "allow":
             violations.append(
                 {
@@ -297,6 +334,7 @@ async def aispm_dashboard(
                     "risk_score": it["risk_score"],
                     "action": decision.action,
                     "policy": decision.policy_name,
+                    "reason": decision.reason,
                 }
             )
     max_risk = max((float(i["risk_score"]) for i in items), default=0.0)

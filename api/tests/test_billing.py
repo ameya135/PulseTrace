@@ -131,7 +131,7 @@ class TestRegister:
     @pytest.mark.asyncio
     async def test_register_creates_user_and_workspace(self, billing_client: AsyncClient) -> None:
         resp = await billing_client.post(
-            "/api/v1/auth/register",
+            "/api/v1/billing/auth/register",
             json={
                 "email": "newuser@example.com",
                 "password": "securepass123",
@@ -149,7 +149,7 @@ class TestLogin:
     async def test_login_returns_jwt(self, billing_client: AsyncClient) -> None:
         with patch("api.routers.billing.verify_password", return_value=True):
             resp = await billing_client.post(
-                "/api/v1/auth/login",
+                "/api/v1/billing/auth/login",
                 json={"email": "test@example.com", "password": "securepass123"},
             )
             assert resp.status_code == 200
@@ -161,7 +161,7 @@ class TestLogin:
     async def test_login_invalid_credentials(self, billing_client: AsyncClient) -> None:
         with patch("api.routers.billing.verify_password", return_value=False):
             resp = await billing_client.post(
-                "/api/v1/auth/login",
+                "/api/v1/billing/auth/login",
                 json={"email": "wrong@example.com", "password": "wrong"},
             )
             assert resp.status_code == 401

@@ -94,6 +94,18 @@ export interface AgentCostPrediction {
   based_on_spans: number;
 }
 
+export interface CostTrendPoint {
+  bucket: string;
+  total_cost_usd: number;
+  span_count: number;
+}
+
+export interface CostTrendResponse {
+  interval: "hour" | "day";
+  session_id: string | null;
+  points: CostTrendPoint[];
+}
+
 export interface GraphEdge {
   from_agent: string;
   to_agent: string;
@@ -185,6 +197,7 @@ export interface AISPMViolation {
   risk_score: number;
   action: string;
   policy: string | null;
+  reason?: string | null;
 }
 
 export interface AISPMDashboardResponse {
@@ -233,6 +246,8 @@ export const api = {
       http.get<AgentRoutingRecommendation>(`/agents/${id}/routing-recommendation`).then((r) => r.data),
     costPrediction: (id: string) =>
       http.get<AgentCostPrediction>(`/agents/${id}/cost-prediction`).then((r) => r.data),
+    costTrend: (params?: { session_id?: string; interval?: "hour" | "day"; limit?: number }) =>
+      http.get<CostTrendResponse>("/agents/cost-trend", { params }).then((r) => r.data),
   },
 
   alerts: {

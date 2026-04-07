@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable, Protocol
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 from storage.clickhouse_adapter import ClickHouseAdapter, WriteResult
 
@@ -27,6 +28,10 @@ class PrimarySpanWriter(Protocol):
     async def __call__(self, spans: list[dict[str, Any]]) -> None: ...
 
 
+class PrimaryEvaluationWriter(Protocol):
+    async def __call__(self, results: list[dict[str, Any]]) -> None: ...
+
+
 @dataclass
 class DualWriter:
     """
@@ -36,6 +41,7 @@ class DualWriter:
 
     clickhouse: ClickHouseAdapter | None = None
     primary_write_spans: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None
+    primary_write_evaluations: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None
 
     async def write_spans(
         self,
@@ -83,6 +89,11 @@ class DualWriter:
     ) -> WriteStatus:
         status = WriteStatus()
 
+        async def _primary() -> None:
+            if self.primary_write_evaluations is None:
+                return
+            await self.primary_write_evaluations(results)
+
         async def _ch() -> WriteResult | None:
             if self.clickhouse is None or not self.clickhouse.is_configured():
                 return None
@@ -97,6 +108,13 @@ class DualWriter:
                 status.clickhouse_ok = False
                 status.clickhouse_error = str(e)
                 return None
+
+        try:
+            await _primary()
+        except Exception as e:
+            status.timescale_ok = False
+            status.timescale_error = str(e)
+            logger.exception("Primary write_evaluation_results failed: %s", e)
 
         ch_result = await _ch()
         if ch_result is not None:

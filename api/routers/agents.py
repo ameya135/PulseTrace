@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import text
@@ -20,28 +20,84 @@ router = APIRouter(
 async def list_agents(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
+    session_id: str | None = Query(
+        None, description="Filter agents that have spans in this session"
+    ),
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
-    count_r = await db.execute(text("SELECT COUNT(DISTINCT agent_id) FROM spans"))
+    session_filter = "WHERE session_id = CAST(:sid AS uuid)" if session_id else ""
+    count_sql = f"SELECT COUNT(DISTINCT agent_id) FROM spans {session_filter}"
+    count_params: dict[str, Any] = {"sid": session_id} if session_id else {}
+    count_r = await db.execute(text(count_sql), count_params)
     total = count_r.scalar() or 0
     rows_r = await db.execute(
-        text("""
+        text(f"""
             SELECT agent_id, agent_name, framework,
                    COUNT(*) AS span_count,
                    SUM(cost_usd) AS total_cost_usd,
                    MAX(start_time) AS last_seen
             FROM spans
+            {session_filter}
             GROUP BY agent_id, agent_name, framework
             ORDER BY last_seen DESC
             LIMIT :limit OFFSET :offset
         """),
-        {"limit": limit, "offset": offset},
+        {**count_params, "limit": limit, "offset": offset},
     )
     return {
         "items": [dict(r._mapping) for r in rows_r],
         "total": total,
         "limit": limit,
         "offset": offset,
+    }
+
+
+@router.get("/agents/cost-trend")  # type: ignore[misc]
+async def agents_cost_trend(
+    session_id: str | None = Query(None, description="Restrict to spans in this session"),
+    interval: Literal["hour", "day"] = Query(
+        "day",
+        description="Time bucket for aggregation (UTC)",
+    ),
+    limit: int = Query(60, ge=1, le=500, description="Max number of buckets returned"),
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
+    """Time-series of total cost and span volume from ``spans`` (primary DB)."""
+    unit = "day" if interval == "day" else "hour"
+    where_clause = "WHERE session_id = CAST(:sid AS uuid)" if session_id else ""
+    params: dict[str, Any] = {"limit": limit}
+    if session_id:
+        params["sid"] = session_id
+    rows_r = await db.execute(
+        text(
+            f"""
+            SELECT date_trunc('{unit}', start_time) AS bucket,
+                   COALESCE(SUM(cost_usd), 0)::double precision AS total_cost_usd,
+                   COUNT(*)::bigint AS span_count
+            FROM spans
+            {where_clause}
+            GROUP BY 1
+            ORDER BY 1 ASC
+            LIMIT :limit
+            """
+        ),
+        params,
+    )
+    series: list[dict[str, Any]] = []
+    for row in rows_r.mappings():
+        b = row["bucket"]
+        bucket_iso = b.isoformat() if hasattr(b, "isoformat") else str(b)
+        series.append(
+            {
+                "bucket": bucket_iso,
+                "total_cost_usd": float(row["total_cost_usd"] or 0),
+                "span_count": int(row["span_count"] or 0),
+            }
+        )
+    return {
+        "interval": interval,
+        "session_id": session_id,
+        "points": series,
     }
 
 

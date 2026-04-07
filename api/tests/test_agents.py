@@ -8,6 +8,8 @@ from uuid import uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+API_TEST_HEADERS = {"X-API-Key": "pytest-api-key"}
+
 
 def _make_mock_result(rows: list[Any] | None = None, scalar_val: int = 0) -> MagicMock:
     mock_result = MagicMock()
@@ -81,7 +83,11 @@ async def client_with_spans() -> AsyncGenerator[AsyncClient, None]:
 
     app.dependency_overrides[get_db] = mock_db
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers=API_TEST_HEADERS,
+    ) as c:
         yield c
 
     app.dependency_overrides.clear()
@@ -172,7 +178,11 @@ class TestRoutingRecommendationEndpoint:
 
         app.dependency_overrides[get_db] = mock_db
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers=API_TEST_HEADERS,
+        ) as c:
             resp = await c.get("/api/v1/agents/agent-001/routing-recommendation")
             data = resp.json()
 
@@ -198,7 +208,11 @@ class TestRoutingRecommendationEndpoint:
 
         app.dependency_overrides[get_db] = mock_db
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers=API_TEST_HEADERS,
+        ) as c:
             resp = await c.get("/api/v1/agents/agent-001/routing-recommendation")
             data = resp.json()
 
@@ -235,7 +249,11 @@ class TestRoutingRecommendationEndpoint:
 
         app.dependency_overrides[get_db] = mock_db
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers=API_TEST_HEADERS,
+        ) as c:
             resp = await c.get("/api/v1/agents/agent-001/routing-recommendation")
             data = resp.json()
 
@@ -272,7 +290,11 @@ class TestRoutingRecommendationEndpoint:
 
         app.dependency_overrides[get_db] = mock_db
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers=API_TEST_HEADERS,
+        ) as c:
             resp = await c.get("/api/v1/agents/agent-001/routing-recommendation")
             data = resp.json()
 
@@ -357,7 +379,11 @@ class TestCostOverrunSignals:
 
         app.dependency_overrides[get_db] = mock_db
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers=API_TEST_HEADERS,
+        ) as c:
             resp = await c.get("/api/v1/agents/agent-001/cost-breakdown")
             data = resp.json()
 
@@ -402,7 +428,11 @@ class TestCostOverrunSignals:
 
         app.dependency_overrides[get_db] = mock_db
 
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers=API_TEST_HEADERS,
+        ) as c:
             resp = await c.get("/api/v1/agents/agent-001/cost-breakdown")
             data = resp.json()
 

@@ -8,6 +8,19 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+# Set before any `import api.auth` so module-level JWT_SECRET / Stripe flags bind correctly.
+os.environ.setdefault(
+    "PULSETRACE_JWT_SECRET",
+    "pytest-jwt-secret-must-be-long-enough-for-hs256-tests-ok",
+)
+os.environ.setdefault("PULSETRACE_API_KEY", "pytest-api-key")
+os.environ.setdefault("PULSETRACE_STRIPE_ALLOW_UNSIGNED_WEBHOOKS", "true")
+
+
+@pytest.fixture(autouse=True)
+def _no_slim_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PULSETRACE_SLIM_MODE", raising=False)
+
 
 @pytest.fixture
 async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient, None]:

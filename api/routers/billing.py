@@ -155,7 +155,7 @@ async def login(
     }
 
 
-@router.get("/billing/workspace")  # type: ignore[misc]
+@router.get("/workspace")  # type: ignore[misc]
 async def get_workspace(
     current_user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -173,7 +173,7 @@ async def get_workspace(
     return dict(row)
 
 
-@router.put("/billing/workspace")  # type: ignore[misc]
+@router.put("/workspace")  # type: ignore[misc]
 async def update_workspace(
     body: dict[str, Any],
     current_user: dict[str, Any] = Depends(require_role("owner", "admin")),  # noqa: B008
@@ -200,7 +200,7 @@ async def update_workspace(
     return dict(row)
 
 
-@router.get("/billing/usage")  # type: ignore[misc]
+@router.get("/usage")  # type: ignore[misc]
 async def get_usage(
     period_days: int = 30,
     current_user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
@@ -209,7 +209,7 @@ async def get_usage(
     return await get_usage_summary(db, current_user["workspace_id"], period_days)
 
 
-@router.get("/billing/usage/daily")  # type: ignore[misc]
+@router.get("/usage/daily")  # type: ignore[misc]
 async def get_daily_usage_endpoint(
     period_days: int = 30,
     current_user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
@@ -218,7 +218,7 @@ async def get_daily_usage_endpoint(
     return await get_daily_usage(db, current_user["workspace_id"], period_days)
 
 
-@router.get("/billing/subscription")  # type: ignore[misc]
+@router.get("/subscription")  # type: ignore[misc]
 async def get_subscription(
     current_user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -241,7 +241,7 @@ async def get_subscription(
     return dict(row)
 
 
-@router.post("/billing/checkout")  # type: ignore[misc]
+@router.post("/checkout")  # type: ignore[misc]
 async def create_checkout(
     body: CheckoutRequest,
     current_user: dict[str, Any] = Depends(require_role("owner")),  # noqa: B008
@@ -254,7 +254,7 @@ async def create_checkout(
     )
 
 
-@router.post("/billing/webhook")  # type: ignore[misc]
+@router.post("/webhook")  # type: ignore[misc]
 async def stripe_webhook(request: Request) -> dict[str, Any]:
     payload = await request.body()
     signature = request.headers.get("Stripe-Signature", "")
@@ -262,7 +262,7 @@ async def stripe_webhook(request: Request) -> dict[str, Any]:
     return await stripe_client.handle_webhook(payload, signature)
 
 
-@router.post("/billing/waitlist", status_code=status.HTTP_201_CREATED)  # type: ignore[misc]
+@router.post("/waitlist", status_code=status.HTTP_201_CREATED)  # type: ignore[misc]
 async def join_waitlist(
     body: JoinWaitlistRequest,
     db: AsyncSession = Depends(get_db),  # noqa: B008
@@ -297,7 +297,7 @@ async def join_waitlist(
     }
 
 
-@router.get("/billing/pricing")  # type: ignore[misc]
+@router.get("/pricing")  # type: ignore[misc]
 async def get_pricing() -> list[dict[str, Any]]:
     tiers = []
     for plan, details in PRICING_TIERS.items():

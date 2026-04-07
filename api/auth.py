@@ -128,6 +128,8 @@ def decode_access_token(token: str) -> dict:
             token,
             JWT_SECRET,
             algorithms=[JWT_ALGORITHM],
+            audience=JWT_AUDIENCE,
+            issuer=JWT_ISSUER,
             options={
                 "require": ["exp", "iat", "iss", "aud"],
             },

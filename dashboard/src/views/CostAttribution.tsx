@@ -12,7 +12,7 @@ import {
   CartesianGrid,
 } from "recharts";
 import { useQuery, useQueries } from "@tanstack/react-query";
-import { api, http } from "../api/client";
+import { api } from "../api/client";
 
 const COLORS = [
   "#60a5fa", "#34d399", "#f472b6", "#facc15", "#a78bfa",
@@ -42,6 +42,16 @@ export function CostAttribution({ sessionId }: Props) {
     queryFn: () => api.agents.list({ session_id: sessionId, limit: 50 }).then((r) => r.items),
   });
 
+  const { data: costTrend, isLoading: trendLoading } = useQuery({
+    queryKey: ["agents", "cost-trend", sessionId],
+    queryFn: () =>
+      api.agents.costTrend({
+        session_id: sessionId,
+        interval: "day",
+        limit: 90,
+      }),
+  });
+
   const agents = agentPage ?? [];
   const total = agents.reduce((s, a) => s + a.total_cost_usd, 0);
 
@@ -65,13 +75,15 @@ export function CostAttribution({ sessionId }: Props) {
 
   const tableRows = [...agents].sort((a, b) => b.total_cost_usd - a.total_cost_usd);
 
-  // Trend: stub using span count × avg cost as proxy (real trend would come from time-series endpoint)
-  const trendData = tableRows.slice(0, 6).map((a) => ({
-    name: a.agent_name,
-    cost: Number(a.total_cost_usd.toFixed(4)),
-  }));
+  const trendData =
+    costTrend?.points?.map((p) => ({
+      name: p.bucket.slice(0, 10),
+      bucket: p.bucket,
+      cost: Number(p.total_cost_usd.toFixed(6)),
+      spans: p.span_count,
+    })) ?? [];
 
-  if (isLoading) return <p className="p-4 text-slate-400">Loading cost data…</p>;
+  if (isLoading || trendLoading) return <p className="p-4 text-slate-400">Loading cost data…</p>;
 
   return (
     <div className="flex flex-col gap-6 p-4">
@@ -110,24 +122,38 @@ export function CostAttribution({ sessionId }: Props) {
               </ResponsiveContainer>
             </div>
 
-            {/* Trend line */}
+            {/* Cost over time (GET /api/v1/agents/cost-trend) */}
             <div className="flex-1" style={{ minWidth: 260 }}>
-              <p className="mb-1 text-sm text-slate-400">Per-agent accumulated cost</p>
-              <ResponsiveContainer width="100%" height={240}>
-                <LineChart data={trendData} margin={{ left: 0, right: 8 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                  <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 10 }} />
-                  <YAxis
-                    tickFormatter={(v) => `$${v}`}
-                    tick={{ fill: "#94a3b8", fontSize: 11 }}
-                  />
-                  <Tooltip
-                    formatter={(v: number) => [`$${v}`, "cost"]}
-                    contentStyle={{ background: "#1e293b", border: "none", color: "#f1f5f9" }}
-                  />
-                  <Line type="monotone" dataKey="cost" stroke="#60a5fa" dot={false} />
-                </LineChart>
-              </ResponsiveContainer>
+              <p className="mb-1 text-sm text-slate-400">
+                Total cost by day (UTC)
+                {sessionId ? " — this session" : " — all spans"}
+              </p>
+              {trendData.length === 0 ? (
+                <p className="text-xs text-slate-500">No time-bucketed cost data yet.</p>
+              ) : (
+                <ResponsiveContainer width="100%" height={240}>
+                  <LineChart data={trendData} margin={{ left: 0, right: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                    <XAxis dataKey="name" tick={{ fill: "#94a3b8", fontSize: 10 }} />
+                    <YAxis
+                      tickFormatter={(v) => `$${v}`}
+                      tick={{ fill: "#94a3b8", fontSize: 11 }}
+                    />
+                    <Tooltip
+                      labelFormatter={(_, payload) =>
+                        payload?.[0]?.payload?.bucket ?? ""
+                      }
+                      formatter={(v: number, name: string) =>
+                        name === "cost"
+                          ? [`$${v.toFixed(6)}`, "total cost"]
+                          : [v, "spans"]
+                      }
+                      contentStyle={{ background: "#1e293b", border: "none", color: "#f1f5f9" }}
+                    />
+                    <Line type="monotone" dataKey="cost" stroke="#60a5fa" dot name="cost" />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
             </div>
           </div>
 
