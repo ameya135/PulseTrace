@@ -174,7 +174,8 @@ class CircuitBreakerEngine:
                     "alert_type": "quality_threshold",
                     "severity": "critical",
                     "trace_id": trace_id,
-                    "session_id": eval_result.get("trace_id", ""),
+                    "session_id": eval_result.get("session_id")
+                    or eval_result.get("trace_id", ""),
                     "agent_id": agent_id,
                     "evaluation_type": eval_result.get("evaluation_type", ""),
                     "score": score,
@@ -186,6 +187,26 @@ class CircuitBreakerEngine:
                     triggered.append(event)
 
         return triggered
+
+    async def evaluate_risk_score(
+        self,
+        *,
+        agent_id: str,
+        risk_score: float,
+        trace_id: str = "",
+        session_id: str = "",
+    ) -> list[dict[str, Any]]:
+        """Evaluate circuit breaker rules when an AISPM risk score is computed."""
+        alert: dict[str, Any] = {
+            "alert_type": "risk_score_threshold",
+            "severity": "critical",
+            "trace_id": trace_id,
+            "session_id": session_id,
+            "agent_id": agent_id,
+            "details": {"risk_score": risk_score},
+            "timestamp": datetime.now(tz=UTC).isoformat(),
+        }
+        return await self.evaluate_alert(alert)
 
     def _matches_condition(
         self, alert: dict[str, Any], trigger_type: str, condition: dict[str, Any]
@@ -205,6 +226,10 @@ class CircuitBreakerEngine:
             error_count = int(alert.get("details", {}).get("error_count", 0))
             total_count = int(alert.get("details", {}).get("total_count", 1))
             return bool((total_count > 0) and (error_count / total_count > threshold))
+        if trigger_type == "risk_score_threshold":
+            threshold = float(condition.get("max_risk_score", 700))
+            rs = float(alert.get("details", {}).get("risk_score", alert.get("risk_score", 0)))
+            return bool(rs >= threshold)
         return False
 
     async def _fire_rule(

@@ -310,3 +310,51 @@ class TestCircuitBreakerEngine:
             mock_dispatch.assert_called_once()
             call_alert = mock_dispatch.call_args[0][0]
             assert call_alert["action_taken"] == "halt"
+
+    @pytest.mark.asyncio
+    async def test_risk_score_threshold_triggers(self) -> None:
+        from eval.circuit_breaker_engine import CircuitBreakerEngine
+
+        mock_redis = AsyncMock()
+        engine = CircuitBreakerEngine(redis_client=mock_redis, db_session_factory=None)
+        engine._rules_cache = [
+            {
+                "rule_id": "r-risk",
+                "rule_name": "aispm-risk",
+                "trigger_type": "risk_score_threshold",
+                "condition": {"max_risk_score": 700.0},
+                "action": "halt",
+                "alert_channels": [],
+                "enabled": True,
+            }
+        ]
+        engine._rules_cache_ts = 99999999.0
+
+        events = await engine.evaluate_risk_score(
+            agent_id="admin", risk_score=750.0, trace_id="t1", session_id="s1"
+        )
+        assert len(events) == 1
+        assert events[0]["action_taken"] == "halt"
+
+    @pytest.mark.asyncio
+    async def test_risk_score_below_threshold_no_trigger(self) -> None:
+        from eval.circuit_breaker_engine import CircuitBreakerEngine
+
+        engine = CircuitBreakerEngine(redis_client=AsyncMock(), db_session_factory=None)
+        engine._rules_cache = [
+            {
+                "rule_id": "r-risk",
+                "rule_name": "aispm-risk",
+                "trigger_type": "risk_score_threshold",
+                "condition": {"max_risk_score": 700.0},
+                "action": "halt",
+                "alert_channels": [],
+                "enabled": True,
+            }
+        ]
+        engine._rules_cache_ts = 99999999.0
+
+        events = await engine.evaluate_risk_score(
+            agent_id="reader", risk_score=200.0, trace_id="t1", session_id="s1"
+        )
+        assert len(events) == 0
