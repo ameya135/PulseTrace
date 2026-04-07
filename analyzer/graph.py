@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections import defaultdict
@@ -20,6 +21,7 @@ class GraphBuilder:
     """
 
     def __init__(self) -> None:
+        self._lock = asyncio.Lock()
         # session_id -> list of (src, dst) edges
         self._edges: dict[str, list[tuple[str, str]]] = defaultdict(list)
         # session_id -> SessionFSM
@@ -37,6 +39,10 @@ class GraphBuilder:
             logger.warning("Failed to parse span data")
             return
 
+        async with self._lock:
+            await self._process_span_locked(span)
+
+    async def _process_span_locked(self, span: dict[str, Any]) -> None:
         session_id = self._get_attr(span, "pt.session.id") or span.get("session_id", "")
         agent_id = self._get_attr(span, "pt.agent.id") or span.get("agent_id", "")
         trace_id = span.get("traceId", "")
@@ -83,6 +89,10 @@ class GraphBuilder:
         except json.JSONDecodeError:
             return
 
+        async with self._lock:
+            await self._process_event_locked(event)
+
+    async def _process_event_locked(self, event: dict[str, Any]) -> None:
         session_id = event.get("session_id", "")
         agent_id = event.get("agent_id", "")
         event_type = event.get("event_type", "")
