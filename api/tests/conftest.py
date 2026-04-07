@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncGenerator
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -9,7 +10,9 @@ from httpx import ASGITransport, AsyncClient
 
 
 @pytest.fixture
-async def client() -> AsyncGenerator[AsyncClient, None]:
+async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient, None]:
+    monkeypatch.setenv("PULSETRACE_API_KEY", "pytest-api-key")
+    monkeypatch.delenv("PULSETRACE_SLIM_MODE", raising=False)
     from api.db import get_db
     from api.main import create_app
 
@@ -42,7 +45,11 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
 
     app.dependency_overrides[get_db] = mock_db
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-API-Key": os.environ["PULSETRACE_API_KEY"]},
+    ) as c:
         yield c
 
     app.dependency_overrides.clear()

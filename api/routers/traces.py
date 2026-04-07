@@ -8,8 +8,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db import get_db
+from api.rbac import require_at_least
 
-router = APIRouter(tags=["traces"])
+router = APIRouter(
+    tags=["traces"],
+    dependencies=[Depends(require_at_least("viewer"))],
+)
 
 
 @router.get("/traces")  # type: ignore[misc]
@@ -104,7 +108,11 @@ async def get_trace_evaluations(
     return [dict(row._mapping) for row in r]
 
 
-@router.post("/ingest/spans", status_code=202)  # type: ignore[misc]
+@router.post(
+    "/ingest/spans",
+    status_code=202,
+    dependencies=[Depends(require_at_least("member"))],
+)  # type: ignore[misc]
 async def ingest_spans(
     body: dict[str, Any],
     db: AsyncSession = Depends(get_db),  # noqa: B008

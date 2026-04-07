@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
 import bcrypt
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from api.utils.security import is_jwt_blacklisted
@@ -21,6 +21,12 @@ JWT_AUDIENCE = os.getenv("PULSETRACE_JWT_AUDIENCE", "pulsetrace-api")
 BCRYPT_ROUNDS = 12  # Higher work factor for better security
 
 _bearer_scheme = HTTPBearer()
+_optional_bearer = HTTPBearer(auto_error=False)
+
+
+def _api_key_role() -> str:
+    """Read on each request so tests and reloads can change PULSETRACE_API_KEY_ROLE."""
+    return os.getenv("PULSETRACE_API_KEY_ROLE", "admin").strip() or "admin"
 
 
 def _validate_jwt_secret() -> None:
@@ -137,6 +143,63 @@ def decode_access_token(token: str) -> dict:
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or malformed token",
         )
+
+
+def try_get_actor_dict(request: Request) -> dict[str, Any] | None:
+    """Parse API key or JWT without raising (for middleware / audit)."""
+    api_key = os.getenv("PULSETRACE_API_KEY", "").strip()
+    if api_key and request.headers.get("X-API-Key", "") == api_key:
+        return {
+            "user_id": "api-key",
+            "workspace_id": os.getenv("PULSETRACE_DEFAULT_WORKSPACE_ID", "default"),
+            "role": _api_key_role(),
+        }
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:]
+        try:
+            payload = decode_access_token(token)
+            return {
+                "user_id": str(payload["sub"]),
+                "workspace_id": str(payload.get("workspace_id", "default")),
+                "role": str(payload.get("role", "member")),
+            }
+        except Exception:
+            return None
+    return None
+
+
+async def get_actor(
+    request: Request,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(_optional_bearer),
+    ] = None,
+) -> dict[str, Any]:
+    """Resolve actor from X-API-Key (synthetic role) or Bearer JWT."""
+    api_key = os.getenv("PULSETRACE_API_KEY", "").strip()
+    if api_key and request.headers.get("X-API-Key", "") == api_key:
+        return {
+            "user_id": "api-key",
+            "workspace_id": os.getenv("PULSETRACE_DEFAULT_WORKSPACE_ID", "default"),
+            "role": _api_key_role(),
+        }
+    if credentials and credentials.scheme.lower() == "bearer":
+        payload = decode_access_token(credentials.credentials)
+        if await is_jwt_blacklisted(credentials.credentials):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Token has been revoked",
+            )
+        return {
+            "user_id": str(payload["sub"]),
+            "workspace_id": str(payload.get("workspace_id", "default")),
+            "role": str(payload.get("role", "member")),
+        }
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Authentication required (X-API-Key or Bearer token)",
+    )
 
 
 async def get_current_user(

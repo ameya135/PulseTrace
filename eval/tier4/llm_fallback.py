@@ -63,6 +63,7 @@ def _normalize_tier4_context(task_type: str, context: dict[str, Any]) -> dict[st
         out.setdefault("constraints", "")
     return out
 
+
 # Deduplication cache (TTL: 5 minutes)
 _dedupe_cache: OrderedDict[str, dict[str, Any]] = OrderedDict()
 _DEDUPE_TTL = 300  # 5 minutes
@@ -164,6 +165,7 @@ def _build_prompt(task_type: str, context: dict[str, Any]) -> str:
     Returns:
         Formatted prompt string
     """
+
     def _safe_val(v: Any) -> str:
         if isinstance(v, list | dict):
             return sanitize_for_prompt(json.dumps(v, default=str), max_length=8000)
@@ -316,6 +318,10 @@ class LLMFallbackDispatcher:
         """
         if not self.is_enabled():
             logger.debug("Tier 4 LLM fallback not enabled")
+            return None
+
+        if os.getenv("PULSETRACE_SLIM_MODE", "").lower() in ("1", "true", "yes"):
+            logger.warning("Tier 4 LLM blocked: PULSETRACE_SLIM_MODE")
             return None
 
         self._ensure_cache_cleanup_task()

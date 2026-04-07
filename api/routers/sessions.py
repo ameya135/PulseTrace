@@ -8,8 +8,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db import get_db
+from api.rbac import require_at_least
 
-router = APIRouter(tags=["sessions"])
+router = APIRouter(
+    tags=["sessions"],
+    dependencies=[Depends(require_at_least("viewer"))],
+)
 
 
 @router.get("/sessions")  # type: ignore[misc]

@@ -52,6 +52,25 @@ services:
     networks:
       - pulsetrace
 
+  # Optional Rust collector hot-path (same ports — do not run with `collector` simultaneously).
+  collector-rust:
+    build:
+      context: ../collector/rust
+      dockerfile: Dockerfile
+    profiles:
+      - rust
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    environment:
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+      PULSETRACE_REDIS_ADDR: redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
   # slim profile: api + dashboard only (no model containers)
   # full profile: api + dashboard + analyzer + eval-engine
   api:

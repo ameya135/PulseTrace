@@ -8,8 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.db import get_db
 from api.pricing import get_cheaper_models
+from api.rbac import require_at_least
 
-router = APIRouter(tags=["agents"])
+router = APIRouter(
+    tags=["agents"],
+    dependencies=[Depends(require_at_least("viewer"))],
+)
 
 
 @router.get("/agents")  # type: ignore[misc]

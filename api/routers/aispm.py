@@ -2,20 +2,25 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any, Literal
 
-from aispm.blast_radius import BlastRadiusEstimator
-from aispm.policy_engine import Policy, PolicyEngine
-from aispm.risk_scorer import AgentRiskProfile, RiskScorer
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aispm.blast_radius import BlastRadiusEstimator
+from aispm.policy_engine import Policy, PolicyEngine
+from aispm.risk_scorer import AgentRiskProfile, RiskScorer
 from api.db import get_db
+from api.rbac import require_at_least
 
-router = APIRouter(tags=["aispm"])
+router = APIRouter(
+    tags=["aispm"],
+    dependencies=[Depends(require_at_least("member"))],
+)
 
 _risk_scorer = RiskScorer()
 _blast = BlastRadiusEstimator()
@@ -87,9 +92,7 @@ async def _aggregate_span_tool_rows(db: AsyncSession) -> dict[str, list[str]]:
 
 
 async def _latest_graph_edges(db: AsyncSession) -> list[tuple[str, str]]:
-    r = await db.execute(
-        text("SELECT edges FROM agent_graphs ORDER BY last_updated DESC LIMIT 1")
-    )
+    r = await db.execute(text("SELECT edges FROM agent_graphs ORDER BY last_updated DESC LIMIT 1"))
     row = r.scalar_one_or_none()
     return _parse_edges(row)
 
@@ -217,7 +220,9 @@ async def get_blast_radius(
 ) -> dict[str, Any]:
     if trace_id:
         gr = await db.execute(
-            text("SELECT edges FROM agent_graphs WHERE trace_id = :tid ORDER BY last_updated DESC LIMIT 1"),
+            text(
+                "SELECT edges FROM agent_graphs WHERE trace_id = :tid ORDER BY last_updated DESC LIMIT 1"
+            ),
             {"tid": trace_id},
         )
         raw = gr.scalar_one_or_none()
@@ -256,7 +261,11 @@ async def list_policies() -> dict[str, Any]:
     return {"items": list(_policies.values()), "total": len(_policies)}
 
 
-@router.post("/aispm/policies", status_code=201)  # type: ignore[misc]
+@router.post(
+    "/aispm/policies",
+    status_code=201,
+    dependencies=[Depends(require_at_least("admin"))],
+)  # type: ignore[misc]
 async def create_policy(body: PolicyCreate) -> dict[str, Any]:
     pid = str(uuid.uuid4())
     rec = {

@@ -20,11 +20,17 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             privileged: true
+          ports:
+            - name: register
+              containerPort: 8080
+              protocol: TCP
           env:
             - name: PULSETRACE_REDIS_URL
               value: "{{ .Values.redis.url }}"
             - name: PULSETRACE_EBPF_ENABLED
               value: "true"
+            - name: PULSETRACE_EBPF_REGISTER_ADDR
+              value: ":8080"
           volumeMounts:
             - name: sys-kernel-debug
               mountPath: /sys/kernel/debug

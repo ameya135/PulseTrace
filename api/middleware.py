@@ -8,6 +8,8 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
+from api.audit import AuditAction, log_event
+from api.auth import try_get_actor_dict
 from api.utils.observability import StructuredLogger, extract_request_context
 
 # Paths that bypass authentication (must match mounted router paths)
@@ -26,6 +28,47 @@ _NO_AUTH_PATHS = frozenset(
 )
 
 logger = StructuredLogger(__name__)
+
+_AUDIT_SKIP_PATHS = frozenset(
+    {
+        "/api/v1/health",
+        "/api/v1/status",
+        "/docs",
+        "/openapi.json",
+        "/api/v1/billing/auth/register",
+        "/api/v1/billing/auth/login",
+    }
+)
+
+
+class AuditMiddleware(BaseHTTPMiddleware):
+    """Append-only audit entries for authenticated HTTP requests."""
+
+    async def dispatch(
+        self,
+        request: Request,
+        call_next,
+    ) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        if path in _AUDIT_SKIP_PATHS or path.startswith("/docs"):
+            return response
+        actor = try_get_actor_dict(request)
+        if not actor:
+            return response
+        client_host = request.client.host if request.client else None
+        await log_event(
+            actor_id=str(actor["user_id"]),
+            actor_role=str(actor["role"]),
+            action=AuditAction.access,
+            resource_type="http",
+            resource_id=None,
+            path=path,
+            method=request.method,
+            status_code=response.status_code,
+            ip_address=client_host,
+        )
+        return response
 
 
 class APIKeyMiddleware(BaseHTTPMiddleware):

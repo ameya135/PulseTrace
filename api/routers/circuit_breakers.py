@@ -1,27 +1,30 @@
 from __future__ import annotations
 
 import json
-import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.audit import AuditAction, log_event
+from api.auth import get_actor
 from api.db import get_db
 from api.models.circuit_breakers import (
     CircuitBreakerRuleCreate,
-    CircuitBreakerRuleResponse,
     CircuitBreakerRuleUpdate,
 )
-from api.utils.database import SAFE_COLUMN_WHITELIST, validate_column_names, with_transaction
+from api.rbac import require_at_least
+from api.utils.database import validate_column_names, with_transaction
 from api.utils.observability import StructuredLogger
-from api.utils.validation import validate_alert_channel
 
 logger = StructuredLogger(__name__)
-router = APIRouter(tags=["circuit-breakers"])
+router = APIRouter(
+    tags=["circuit-breakers"],
+    dependencies=[Depends(require_at_least("member"))],
+)
 
 
 @router.get("/circuit-breakers")
@@ -53,9 +56,14 @@ async def list_rules(
     }
 
 
-@router.post("/circuit-breakers", status_code=201)
+@router.post(
+    "/circuit-breakers",
+    status_code=201,
+    dependencies=[Depends(require_at_least("admin"))],
+)
 async def create_rule(
     body: CircuitBreakerRuleCreate,
+    actor: Annotated[dict, Depends(get_actor)],
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     rule_id = uuid4()
@@ -78,9 +86,7 @@ async def create_rule(
                 "trigger_type": body.trigger_type,
                 "condition": json.dumps(body.condition.model_dump() if body.condition else {}),
                 "action": body.action,
-                "reroute_graph_id": str(body.reroute_graph_id)
-                if body.reroute_graph_id
-                else None,
+                "reroute_graph_id": str(body.reroute_graph_id) if body.reroute_graph_id else None,
                 "alert_channels": json.dumps(body.alert_channels),
                 "enabled": body.enabled,
                 "created_at": now,
@@ -88,14 +94,17 @@ async def create_rule(
             },
         )
 
-    # Audit log
-    logger.info(
-        f"Circuit breaker rule created",
-        rule_id=str(rule_id),
-        rule_name=body.rule_name,
-        trigger_type=body.trigger_type,
-        action=body.action,
-        workspace_id=str(body.reroute_graph_id) if body.reroute_graph_id else None,
+    await log_event(
+        actor_id=str(actor.get("user_id", "unknown")),
+        actor_role=str(actor.get("role", "unknown")),
+        action=AuditAction.create,
+        resource_type="circuit_breaker_rule",
+        resource_id=str(rule_id),
+        details={
+            "rule_name": body.rule_name,
+            "trigger_type": body.trigger_type,
+            "action": body.action,
+        },
     )
 
     return {
@@ -157,15 +166,19 @@ async def get_rule(
     )
     row = r.mappings().one_or_none()
     if row is None:
-        logger.warning(f"Circuit breaker rule not found", rule_id=str(rule_id))
+        logger.warning("Circuit breaker rule not found", rule_id=str(rule_id))
         raise HTTPException(status_code=404, detail="Circuit breaker rule not found")
     return dict(row)
 
 
-@router.put("/circuit-breakers/{rule_id}")
+@router.put(
+    "/circuit-breakers/{rule_id}",
+    dependencies=[Depends(require_at_least("admin"))],
+)
 async def update_rule(
     rule_id: UUID,
     body: CircuitBreakerRuleUpdate,
+    actor: Annotated[dict, Depends(get_actor)],
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     existing = await db.execute(
@@ -173,7 +186,7 @@ async def update_rule(
         {"rid": str(rule_id)},
     )
     if existing.mappings().one_or_none() is None:
-        logger.warning(f"Circuit breaker rule not found for update", rule_id=str(rule_id))
+        logger.warning("Circuit breaker rule not found for update", rule_id=str(rule_id))
         raise HTTPException(status_code=404, detail="Circuit breaker rule not found")
 
     updates: list[str] = []
@@ -219,11 +232,13 @@ async def update_rule(
             params,
         )
 
-    # Audit log
-    logger.info(
-        f"Circuit breaker rule updated",
-        rule_id=str(rule_id),
-        updated_fields=list(params.keys()),
+    await log_event(
+        actor_id=str(actor.get("user_id", "unknown")),
+        actor_role=str(actor.get("role", "unknown")),
+        action=AuditAction.update,
+        resource_type="circuit_breaker_rule",
+        resource_id=str(rule_id),
+        details={"updated_fields": list(params.keys())},
     )
 
     r = await db.execute(
@@ -233,9 +248,14 @@ async def update_rule(
     return dict(r.mappings().one())
 
 
-@router.delete("/circuit-breakers/{rule_id}", status_code=204)
+@router.delete(
+    "/circuit-breakers/{rule_id}",
+    status_code=204,
+    dependencies=[Depends(require_at_least("admin"))],
+)
 async def delete_rule(
     rule_id: UUID,
+    actor: Annotated[dict, Depends(get_actor)],
     db: AsyncSession = Depends(get_db),
 ) -> None:
     # Check if rule exists
@@ -244,7 +264,7 @@ async def delete_rule(
         {"rid": str(rule_id)},
     )
     if existing.mappings().one_or_none() is None:
-        logger.warning(f"Circuit breaker rule not found for deletion", rule_id=str(rule_id))
+        logger.warning("Circuit breaker rule not found for deletion", rule_id=str(rule_id))
         raise HTTPException(status_code=404, detail="Circuit breaker rule not found")
 
     async with with_transaction(db):
@@ -253,9 +273,11 @@ async def delete_rule(
             {"rid": str(rule_id)},
         )
 
-    # Audit log
-    logger.info(
-        f"Circuit breaker rule deleted",
-        rule_id=str(rule_id),
-        row_count=r.rowcount,
+    await log_event(
+        actor_id=str(actor.get("user_id", "unknown")),
+        actor_role=str(actor.get("role", "unknown")),
+        action=AuditAction.delete,
+        resource_type="circuit_breaker_rule",
+        resource_id=str(rule_id),
+        details={"row_count": r.rowcount},
     )

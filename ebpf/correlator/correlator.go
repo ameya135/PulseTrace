@@ -20,6 +20,9 @@ type KernelEvent struct {
 	EventType int
 	Filename  string
 	Timestamp time.Time
+	FD        uint32
+	Port      uint16
+	Addr      uint32 // IPv4 host order; 0 if unknown
 }
 
 // EnrichedEvent adds trace correlation when PID is registered.
@@ -52,6 +55,13 @@ func (c *Correlator) RegisterTraceContext(pid int, traceID, spanID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.pidToTrace[pid] = traceSpan{traceID: traceID, spanID: spanID}
+}
+
+// DeregisterTraceContext removes a PID mapping.
+func (c *Correlator) DeregisterTraceContext(pid int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.pidToTrace, pid)
 }
 
 // Correlate enriches a kernel event when the PID is known.
