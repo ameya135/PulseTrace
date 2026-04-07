@@ -1,0 +1,23 @@
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.4.0
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.9.0
+    hooks:
+      - id: mypy
+        additional_dependencies: [pydantic>=2.0, types-redis]
+        exclude: ^(.*tests|.*test_.*\.py)
+  - repo: local
+    hooks:
+      - id: golangci-lint
+        name: golangci-lint
+        entry: bash -c 'cd collector/go && golangci-lint run ./...'
+        language: system
+        files: \.go$
+        pass_filenames: false
+
+  # TypeScript/ESLint: configured in dashboard/package.json when Task 1.12 is complete

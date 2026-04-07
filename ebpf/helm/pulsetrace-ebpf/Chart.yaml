@@ -1,0 +1,6 @@
+apiVersion: v2
+name: pulsetrace-ebpf
+description: Privileged eBPF sidecar DaemonSet for PulseTrace kernel syscall correlation
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

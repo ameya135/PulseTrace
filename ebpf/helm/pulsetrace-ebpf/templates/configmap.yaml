@@ -1,0 +1,8 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pulsetrace-ebpf-config
+data:
+  README: |
+    Mount BPF programs from an init container or bake trace_agent.bpf.o into the image at /opt/pulsetrace/.
+    The correlator binary loads the object and attaches tracepoints when implemented.

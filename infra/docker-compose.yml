@@ -1,0 +1,184 @@
+# Default `docker compose up` starts: timescaledb, redis, collector (data plane).
+# Profiles: `slim` / `full` add api + dashboard (+ analyzer + eval for `full`).
+# For docs that mention `--profile core`, use default services above or: `docker compose up timescaledb redis collector -d`
+services:
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulse
+      POSTGRES_DB: pulsetrace
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pulse -d pulsetrace"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - pulsetrace
+
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redisdata:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - pulsetrace
+
+  collector:
+    build:
+      context: ../collector/go
+      dockerfile: Dockerfile
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    environment:
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+      PULSETRACE_REDIS_ADDR: redis:6379
+      PULSETRACE_BATCH_WINDOW_MS: "100"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
+  # Optional Rust collector hot-path (same ports — do not run with `collector` simultaneously).
+  collector-rust:
+    build:
+      context: ../collector/rust
+      dockerfile: Dockerfile
+    profiles:
+      - rust
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    environment:
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+      PULSETRACE_REDIS_ADDR: redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
+  # slim profile: api + dashboard only (no model containers)
+  # full profile: api + dashboard + analyzer + eval-engine
+  api:
+    build:
+      context: ..
+      dockerfile: api/Dockerfile
+    profiles:
+      - slim
+      - full
+    ports:
+      - "8000:8000"
+    environment:
+      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
+  dashboard:
+    build:
+      context: ../dashboard
+      dockerfile: Dockerfile
+    profiles:
+      - slim
+      - full
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+    networks:
+      - pulsetrace
+
+  analyzer:
+    build:
+      context: ..
+      dockerfile: analyzer/Dockerfile
+    profiles:
+      - full
+    environment:
+      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
+  eval-engine:
+    build:
+      context: ..
+      dockerfile: eval/Dockerfile
+    profiles:
+      - full
+    environment:
+      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+      PULSETRACE_EVAL_TIER_MAX: "2"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
+  # Phase 3 opt-in: docker compose --profile clickhouse up
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    profiles:
+      - clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - pulsetrace
+
+  # Phase 2 opt-in: docker compose --profile tier3 up
+  eval-engine-tier3:
+    build:
+      context: ..
+      dockerfile: eval/Dockerfile.tier3
+    profiles:
+      - tier3
+    environment:
+      PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
+      PULSETRACE_REDIS_URL: redis://redis:6379/0
+      PULSETRACE_EVAL_TIER_MAX: "3"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - pulsetrace
+
+volumes:
+  pgdata:
+  redisdata:
+  clickhouse_data:
+
+networks:
+  pulsetrace:
+    driver: bridge

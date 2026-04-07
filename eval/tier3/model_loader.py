@@ -1,0 +1,131 @@
+# eval/tier3/model_loader.py
+from __future__ import annotations
+
+import logging
+import os
+from typing import Any
+
+from eval.utils.model import (
+    ModelLoader,
+    get_device_setting,
+    get_model_loader,
+    with_graceful_degradation,
+)
+
+logger = logging.getLogger(__name__)
+
+# Model loader instances - managed by shared ModelLoader class
+_nli_loader: ModelLoader | None = None
+_minicheck_loader: ModelLoader | None = None
+
+
+def load_tier3_models() -> None:
+    """Load Tier 3 models with error handling and device configuration."""
+    global _nli_loader, _minicheck_loader
+
+    nli_model = os.getenv("PULSETRACE_NLI_MODEL", "cross-encoder/nli-deberta-v3-base")
+    minicheck_model = os.getenv("PULSETRACE_MINICHECK_MODEL", "lytosome/minicheck-flan-t5-large")
+
+    device = get_device_setting("PULSETRACE_MODEL_DEVICE")
+
+    # Create NLI model loader
+    if _nli_loader is None:
+        _nli_loader = get_model_loader(
+            "tier3_nli",
+            lambda: _load_nli_pipeline(nli_model, device),
+            device=device,
+        )
+
+    # Create MiniCheck model loader
+    if _minicheck_loader is None:
+        _minicheck_loader = get_model_loader(
+            "tier3_minicheck",
+            lambda: _load_minicheck_pipeline(minicheck_model, device),
+            device=device,
+        )
+
+    # Load models
+    _nli_loader.load()
+    _minicheck_loader.load()
+
+    logger.info(f"Tier 3 models loaded: {[m for m in [_nli_loader, _minicheck_loader] if m is_loaded]}")
+
+
+@with_graceful_degradation(fallback_value=None)
+def _load_nli_pipeline(model_name: str, device: int) -> Any:
+    """Load NLI pipeline with error handling."""
+    from transformers import pipeline
+
+    return pipeline(
+        "text-classification",
+        model=model_name,
+        device=device,
+        top_k=None,
+    )
+
+
+@with_graceful_degradation(fallback_value=None)
+def _load_minicheck_pipeline(model_name: str, device: int) -> Any:
+    """Load MiniCheck pipeline with error handling."""
+    from transformers import pipeline
+
+    return pipeline(
+        "text2text-generation",
+        model=model_name,
+        device=device,
+    )
+
+
+def get_pipeline(name: str) -> Any:
+    """
+    Get a Tier 3 pipeline by name.
+
+    Args:
+        name: Pipeline name ('nli' or 'minicheck')
+
+    Returns:
+        The loaded pipeline
+
+    Raises:
+        ValueError: If pipeline name is invalid
+    """
+    if name == "nli":
+        if _nli_loader is None:
+            raise RuntimeError("NLI loader not initialized. Call load_tier3_models() first.")
+        return _nli_loader.get()
+    elif name == "minicheck":
+        if _minicheck_loader is None:
+            raise RuntimeError("MiniCheck loader not initialized. Call load_tier3_models() first.")
+        return _minicheck_loader.get()
+    else:
+        raise ValueError(f"Unknown pipeline name: {name}. Use 'nli' or 'minicheck'.")
+
+
+def unload_tier3_models() -> None:
+    """Unload all Tier 3 models and free resources."""
+    global _nli_loader, _minicheck_loader
+
+    if _nli_loader:
+        _nli_loader.unload()
+        _nli_loader = None
+
+    if _minicheck_loader:
+        _minicheck_loader.unload()
+        _minicheck_loader = None
+
+    logger.info("Tier 3 models unloaded")
+
+
+def get_health() -> dict[str, Any]:
+    """
+    Get health status of all Tier 3 models.
+
+    Returns:
+        Dictionary with health information for each model
+    """
+    health = {}
+    if _nli_loader:
+        health["nli"] = _nli_loader.health_check()
+    if _minicheck_loader:
+        health["minicheck"] = _minicheck_loader.health_check()
+    return health

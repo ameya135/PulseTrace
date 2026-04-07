@@ -1,0 +1,31 @@
+{
+  "name": "pulsetrace",
+  "display_name": "PulseTrace Multi-Agent Observability",
+  "version": "0.1.0",
+  "description": "Distributed tracing for MCP tool calls with W3C traceparent propagation, JSON Schema capability validation (Tier 1 eval), and A2A x-trace-context cross-framework delegation.",
+  "repository": "https://github.com/pulsetrace/pulsetrace",
+  "license": "Apache-2.0",
+  "capabilities": ["tracing", "validation", "a2a"],
+  "protocol_version": "2024-11-05",
+  "transport": ["stdio", "sse"],
+  "tools": [
+    {
+      "name": "instrumentation",
+      "description": "Library package pulsetrace-mcp-server — MCPServerTracer, CapabilityValidator, A2ATracer. Not a hosted MCP server binary; integrate into your MCP server process.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "headers": { "type": "object", "description": "Inbound HTTP/MCP request headers" },
+          "tool_name": { "type": "string" },
+          "params": { "type": "object" }
+        },
+        "required": ["headers", "tool_name", "params"]
+      }
+    }
+  ],
+  "tracing": {
+    "w3c_traceparent": true,
+    "a2a_x_trace_context": true,
+    "span_attributes_prefix": "pt.mcp."
+  }
+}

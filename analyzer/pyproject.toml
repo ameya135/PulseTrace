@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "pulsetrace-analyzer"
+version = "0.1.0"
+description = "PulseTrace Agent Graph Analyzer"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = [
+    "redis[asyncio]>=5.0",
+    "pulsetrace-storage",
+]
+
+[tool.uv.sources]
+pulsetrace-storage = { path = "../storage", editable = true }
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.23"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["analyzer"]
+
+[tool.hatch.build.targets.editable]
+packages = ["analyzer"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
