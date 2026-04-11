@@ -128,7 +128,7 @@ async def ingest_spans(
                     :span_id, :trace_id, :session_id, :agent_id, :agent_name,
                     :framework, :operation_type, :start_time, :status, :otel_attributes
                 )
-                ON CONFLICT (span_id) DO NOTHING
+                ON CONFLICT (span_id, start_time) DO NOTHING
             """),
             {
                 "span_id": span.get("span_id"),

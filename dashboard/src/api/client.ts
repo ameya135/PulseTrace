@@ -4,6 +4,11 @@ const BASE = "/api/v1";
 
 export const http = axios.create({ baseURL: BASE });
 
+const viteApiKey = import.meta.env.VITE_PULSETRACE_API_KEY as string | undefined;
+if (viteApiKey) {
+  http.defaults.headers.common["X-API-Key"] = viteApiKey;
+}
+
 // ── Response types ────────────────────────────────────────────────────────────
 
 export interface Span {

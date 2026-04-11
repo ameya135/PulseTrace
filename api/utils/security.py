@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import defaultdict, deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, status
@@ -84,11 +84,10 @@ class RateLimiter:
         if bucket.is_allowed():
             bucket.add_request()
             return (True, 0)
-        else:
-            # Calculate retry time
-            oldest_request = bucket.requests[0] if bucket.requests else time.time()
-            retry_after = int(oldest_request + self.window_seconds - time.time())
-            return (False, max(1, retry_after))
+        # Calculate retry time
+        oldest_request = bucket.requests[0] if bucket.requests else time.time()
+        retry_after = int(oldest_request + self.window_seconds - time.time())
+        return (False, max(1, retry_after))
 
 
 # Global rate limiter instances
@@ -106,7 +105,7 @@ def get_rate_limiter(
     return _rate_limiters[name]
 
 
-class RateLimitMiddleware(BaseHTTPMiddleware):
+class RateLimitMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """Middleware to apply rate limiting to all requests."""
 
     def __init__(
@@ -174,7 +173,7 @@ async def clear_jwt_blacklist() -> None:
 
 
 # Decorator to require JWT not be blacklisted
-def require_jwt_blacklist():
+def require_jwt_blacklist() -> Callable[[Request], Awaitable[Request]]:
     """Decorator to check if JWT is not blacklisted."""
 
     async def check_token(request: Request) -> Request:
@@ -192,7 +191,7 @@ def require_jwt_blacklist():
 
 
 # Security Headers Middleware
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """Middleware to add security headers to all responses."""
 
     def __init__(
@@ -252,7 +251,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 # CSRF Protection (simplified for API)
 # For full web app, use double-submit cookie pattern
-class CSRFMiddleware(BaseHTTPMiddleware):
+class CSRFMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """
     Basic CSRF protection for API endpoints.
 

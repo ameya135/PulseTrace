@@ -2,6 +2,25 @@
 
 | Date       | Request / theme |
 |-----------|------------------|
+| 2026-04-11 | **Docker compose API + dashboard auth:** `infra/docker-compose.yml` sets default `PULSETRACE_API_KEY` on `api` and `VITE_PULSETRACE_API_KEY` build arg for `dashboard`; `dashboard/Dockerfile` bakes the key so `/api` requests include `X-API-Key`. |
+| 2026-04-11 | **Analyzer `update_workflow_trace` SQL:** Explicit **`CAST(... AS timestamptz)`** / **`double precision`** for nullable bind params so asyncpg no longer crashes; analyzer can drain Redis and populate dashboard sessions. |
+| 2026-04-11 | **Supervisor and hierarchical callback wiring:** `supervisor_research_math.py` and `hierarchical_content_team.py` now pass `build_langgraph_agent_callback_handler()` into `traced_invoke(...)`, so supervisors and worker agents emit graph spans instead of only tool-owning agents appearing in the dashboard. |
+| 2026-04-11 | **LangGraph callback fix:** **`_resolve_chain_node_name`** treats **`serialized`** as optional (`serialized or {}`) so **`on_chain_start`** does not crash when LangGraph passes **`None`**. |
+| 2026-04-11 | **Swarm agent graph instrumentation:** `LangGraphTracer` optional **`span_key`** / **`error`** on agent end; `agent_tests/instrumentation.py` **`PulseTraceLangGraphAgentCallbackHandler`** + handoff source from **`AIMessage`**; **`swarm_customer_support`** passes **`callbacks`** in invoke config so all swarm agents can appear in the dashboard graph. |
+| 2026-04-11 | **API Docker build:** `api/Dockerfile` installs **`/app/aispm`** before **`/app/api`** so **`pulsetrace-aispm`** resolves under pip (not only uv `sources`). |
+| 2026-04-11 | **Dashboard Docker / `tsc` build:** `vite-env.d.ts` + `tsconfig` `vite/client` types; `AgentGraph` xyflow node typing (`Node<…,"agentNode">`, `satisfies NodeTypes`); `CostAttribution` Recharts `Tooltip<number, string>` — unblocks `docker compose --profile full` dashboard image build. |
+| 2026-04-08 | **Analyzer OTLP persistence:** `analyzer/storage.py`, `otlp_parse.py`, `graph.py`, `main.py` — write `spans`, `workflow_traces`, `agent_graphs` from Redis streams; `pyproject.toml` + `Dockerfile` deps (SQLAlchemy, asyncpg). |
+| 2026-04-08 | **`.env.example`:** Clarified OpenAI vs OpenRouter (`OPENAI_BASE_URL`, `OPENROUTER_API_KEY`, model slugs, `OPENROUTER_EXTRA_BODY_JSON`) aligned with `agent_tests/config.py`. |
+| 2026-04-08 | Added root **`.env.example`** and **`.env`** (gitignored) with PulseTrace API key, DB/Redis URLs, OTLP endpoint, and LLM keys; `.gitignore` updated. |
+| 2026-04-08 | TimescaleDB published on host **5433** (not 5432) so local Postgres and PulseTrace do not collide; `api/db.py` default DB URL uses `127.0.0.1:5433`; `scripts/run-api-local.fish` for DB + API on the host. |
+| 2026-04-08 | `scripts/apply_db_migrations.sh` + `run-api-local.fish` wait/`pg_isready` so empty or pre-init volumes get `workflow_traces` and related tables (fixes `relation "workflow_traces" does not exist`). |
+| 2026-04-08 | `scripts/sql/repair_001_after_spans.sql` for partial 001 (`spans` exists, rest missing); `apply_db_migrations.sh` branches empty vs partial vs full 001. |
+| 2026-04-08 | Timescale hypertable PKs include partition columns; `001_initial` / repair / `004` usage_events composite PKs; `traces` ingest `ON CONFLICT (span_id, start_time)`; drop FKs to `spans` from child hypertables. |
+| 2026-04-08 | Add `agent_tests/` with LangGraph supervisor, swarm, and nested-supervisor workflows using real OpenAI calls, PulseTrace `wrap_tool_function` + `traced_invoke` instrumentation, and `run_all.py`; document in `change_log.md` / `features.md`. |
+| 2026-04-08 | `agent_tests/config.py`: optional `OPENAI_BASE_URL` and `OPENROUTER_API_KEY` for OpenRouter (OpenAI-compatible Chat API). |
+| 2026-04-08 | Fix swarm `tool_call_id` 400 error: add `_repair_orphaned_tool_calls()` middleware to `swarm_customer_support.py` that injects synthetic `ToolMessage` responses for orphaned tool calls left by swarm handoffs. |
+| 2026-04-08 | `OTLPHTTPExporter`: one-line warning on first OTLP failure; no per-span urllib tracebacks when collector is down. |
+| 2026-04-08 | Dashboard dev: Vite proxy to API :8000, optional `VITE_PULSETRACE_API_KEY`; `scripts/seed_workflow_trace_demo.sh` to show hierarchical agent test in UI (workflow_traces + graph + spans). |
 | 2026-04-07 | Implement comprehensive code-review plan: API critical fixes, Tier 3 NLI, MCP/W3C tracing, security hardening (middleware, WebSockets, Stripe), analyzer locking, collector Go/Python fixes, eval pipeline + Tier 4 + main consumer, infra/CI/Dockerfile updates. |
 | 2026-04-07 | Phase 3 continuation: complete AISPM (risk API, dashboard, circuit breaker `risk_score_threshold`), eval `sqlalchemy` dep for breaker engine, eBPF correlator + BPF skeleton + Helm + deployment doc in worktree. |
 | 2026-04-07 | Phase 3.3–end + Chunk 8: full eBPF wiring, enterprise compliance (audit, RBAC, SLIM_MODE), MCP registry artifacts, Rust OTLP collector + compose profile `rust`, load generator, telemetry/model versioning helpers, KPI endpoint, process/docs templates — implemented in worktree `eval-tier2-tier4-fastapi`. |

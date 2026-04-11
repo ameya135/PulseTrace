@@ -1,5 +1,34 @@
 # Features (agent-assisted)
 
+## 2026-04-11
+
+- **Docker stack session list:** Compose `api` service receives `PULSETRACE_API_KEY` (default `pulsetrace-local-dev`); dashboard image is built with matching `VITE_PULSETRACE_API_KEY` so nginx-proxied `/api/v1` calls authenticate and sessions/traces load.
+
+- **Analyzer Timescale updates (asyncpg):** `GraphStorage.update_workflow_trace` uses typed **`CAST`** on **`end_time`** and **`duration_ms`** parameters so the analyzer stays up while merging span aggregates into **`workflow_traces`**.
+
+- **Supervisor and hierarchical agent-graph coverage:** `agent_tests/supervisor_research_math.py` and `agent_tests/hierarchical_content_team.py` now wire `build_langgraph_agent_callback_handler()` into `traced_invoke(...)` with allowlisted graph-agent ids, so the dashboard can show supervisors and non-tool agents instead of only workers that emitted wrapped tool spans.
+
+- **LangGraph callback robustness:** **`agent_tests/instrumentation.py`** **`_resolve_chain_node_name`** handles **`serialized is None`** (same pattern as **`metadata or {}`**) so **`PulseTraceLangGraphAgentCallbackHandler.on_chain_start`** no longer raises **`NoneType ... get`** on internal LangGraph chains.
+
+- **LangGraph per-node tracing (agent tests):** `LangGraphTracer` supports **`span_key`** on agent start/end and **`error`** on end; `agent_tests` adds **`PulseTraceLangGraphAgentCallbackHandler`** + **`build_langgraph_agent_callback_handler()`** for allowlisted swarm/supervisor agent names; **`traced_invoke`** attributes handoffs to the **`AIMessage`** agent when available; **`swarm_customer_support`** wires the callback into **`invoke`** config so the dashboard **Agent Graph** can show triage / flight / hotel nodes.
+
+- **API container install order:** Docker build installs local **`pulsetrace-aispm`** from **`aispm/`** before **`pulsetrace-api`**, matching monorepo layout and avoiding PyPI lookup for an unpublished package.
+
+- **Dashboard image build reliability:** Vite/TS env typings (`vite-env.d.ts`, `vite/client` in `tsconfig`), React Flow v12-correct custom node types, and Recharts tooltip generics so `npm run build` succeeds in Docker and CI.
+
+## 2026-04-08
+
+- **Analyzer OTLP → TimescaleDB:** Consumes `pt:stream:spans` / `pt:stream:events`, maps OTLP JSON to `spans` rows, upserts `workflow_traces` and `agent_graphs` so the dashboard shows sessions and traces without manual seeding when the analyzer service runs with DB + Redis.
+
+- **Root env templates:** `.env.example` (tracked) and `.env` (gitignored) document `PULSETRACE_API_KEY`, database/Redis URLs, OTLP endpoint, and OpenAI/OpenRouter variables for API + agent tests (OpenRouter: `OPENAI_BASE_URL`, `OPENROUTER_API_KEY`, optional `OPENROUTER_EXTRA_BODY_JSON`).
+
+- **TimescaleDB host port 5433 + API default URL:** Docker maps TimescaleDB to `127.0.0.1:5433` to avoid clashes with a local Postgres on 5432; `api/db.py` defaults to that URL for local `uvicorn`; `scripts/run-api-local.fish` starts DB + API.
+- **DB migrations script:** `scripts/apply_db_migrations.sh` applies migrations when init scripts did not run; **`scripts/sql/repair_001_after_spans.sql`** repairs partial schema when `spans` exists but `workflow_traces` and other 001 objects do not (avoids `relation "spans" already exists`).
+- **Dashboard + agent test demo path:** Vite proxies `/api` and `/ws` to port 8000; optional `VITE_PULSETRACE_API_KEY` for API auth; `scripts/seed_workflow_trace_demo.sh` seeds DB rows so hierarchical LangGraph runs appear under session/trace selectors (Agent Graph, Trace Timeline).
+- **OTLP exporter logging:** First HTTP export failure emits a single warning (endpoint + error); later failures are DEBUG-only so agent tests without a local collector are not flooded with urllib tracebacks.
+- **Swarm orphaned `tool_call_id` repair:** Message-sanitizer middleware (`_repair_orphaned_tool_calls`) that injects synthetic `ToolMessage` placeholders for tool calls left without responses after swarm handoffs, preventing OpenAI 400 errors in multi-agent swarm workflows.
+- **`agent_tests` LangGraph demos:** Runnable multi-agent workflows (supervisor, swarm with handoffs, nested supervisors) instrumented with `LangGraphTracer` + OTLP exporter; tool wrappers and `traced_invoke()` bridge high-level LangGraph APIs to PulseTrace spans; `run_all.py` batch runner; `OPENAI_BASE_URL` + `OPENROUTER_API_KEY` / `OPENAI_API_KEY` for OpenRouter or OpenAI.
+
 ## 2026-04-07
 
 - **Operational safety:** Configurable insecure-dev mode for auth; WebSocket credential checks; stricter Stripe webhook handling.

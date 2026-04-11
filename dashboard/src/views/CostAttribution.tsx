@@ -139,9 +139,11 @@ export function CostAttribution({ sessionId }: Props) {
                       tickFormatter={(v) => `$${v}`}
                       tick={{ fill: "#94a3b8", fontSize: 11 }}
                     />
-                    <Tooltip
+                    <Tooltip<number, string>
                       labelFormatter={(_, payload) =>
-                        payload?.[0]?.payload?.bucket ?? ""
+                        String(
+                          (payload?.[0]?.payload as { bucket?: string } | undefined)?.bucket ?? "",
+                        )
                       }
                       formatter={(v: number, name: string) =>
                         name === "cost"

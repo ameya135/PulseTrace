@@ -1,4 +1,6 @@
 -- Context shared-state events (Phase 3.1b)
+CREATE EXTENSION IF NOT EXISTS timescaledb;
+
 CREATE TABLE IF NOT EXISTS context_events (
     event_id         UUID        NOT NULL,
     span_id          UUID        NOT NULL,
@@ -13,7 +15,15 @@ CREATE TABLE IF NOT EXISTS context_events (
     PRIMARY KEY (event_id, timestamp)
 );
 
-SELECT create_hypertable('context_events', 'timestamp', if_not_exists => TRUE);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM timescaledb_information.hypertables
+    WHERE hypertable_schema = 'public' AND hypertable_name = 'context_events'
+  ) THEN
+    PERFORM create_hypertable('context_events', 'timestamp');
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_context_events_span ON context_events (span_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_context_events_agent ON context_events (agent_id, timestamp DESC);

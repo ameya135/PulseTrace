@@ -11,8 +11,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/migrations:/docker-entrypoint-initdb.d
+    # Host 5433 avoids clashing with a local Postgres on 5432 (e.g. Homebrew).
     ports:
-      - "5432:5432"
+      - "5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pulse -d pulsetrace"]
       interval: 5s
@@ -85,6 +86,9 @@ services:
     environment:
       PULSETRACE_DB_URL: postgresql+asyncpg://pulse:pulse@timescaledb:5432/pulsetrace
       PULSETRACE_REDIS_URL: redis://redis:6379/0
+      # Required for FastAPI auth middleware; must match dashboard build arg VITE_PULSETRACE_API_KEY.
+      # Override via shell or infra/.env: PULSETRACE_API_KEY=...
+      PULSETRACE_API_KEY: ${PULSETRACE_API_KEY:-pulsetrace-local-dev}
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -97,6 +101,9 @@ services:
     build:
       context: ../dashboard
       dockerfile: Dockerfile
+      args:
+        # Baked into static assets so the browser sends X-API-Key on /api/* (nginx proxies to api).
+        VITE_PULSETRACE_API_KEY: ${VITE_PULSETRACE_API_KEY:-pulsetrace-local-dev}
     profiles:
       - slim
       - full

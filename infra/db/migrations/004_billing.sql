@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS timescaledb;
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- WORKSPACES — team isolation
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -38,11 +40,12 @@ CREATE TABLE workspace_members (
 -- USAGE_EVENTS hypertable — usage metering
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE usage_events (
-    event_id      UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id      UUID        NOT NULL DEFAULT gen_random_uuid(),
     workspace_id  UUID        NOT NULL REFERENCES workspaces(workspace_id),
     event_type    TEXT        NOT NULL CHECK (event_type IN ('span_ingested', 'eval_run', 'tier4_call')),
     count         INTEGER     NOT NULL DEFAULT 1,
-    recorded_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    recorded_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (event_id, recorded_at)
 );
 SELECT create_hypertable('usage_events', 'recorded_at');
 CREATE INDEX ON usage_events (workspace_id, event_type, recorded_at DESC);

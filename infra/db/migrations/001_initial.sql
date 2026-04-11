@@ -1,8 +1,11 @@
+-- TimescaleDB objects require the extension in this database (creates timescaledb_information.*).
+CREATE EXTENSION IF NOT EXISTS timescaledb;
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- SPANS hypertable — base unit of tracing
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE spans (
-    span_id          UUID        PRIMARY KEY,
+    span_id          UUID        NOT NULL,
     trace_id         UUID        NOT NULL,
     parent_span_id   UUID,
     session_id       UUID        NOT NULL,
@@ -22,7 +25,8 @@ CREATE TABLE spans (
     output_payload   JSONB,
     status           TEXT        NOT NULL DEFAULT 'ok',
     error_message    TEXT,
-    otel_attributes  JSONB       NOT NULL DEFAULT '{}'
+    otel_attributes  JSONB       NOT NULL DEFAULT '{}',
+    PRIMARY KEY (span_id, start_time)
 );
 SELECT create_hypertable('spans', 'start_time');
 CREATE INDEX ON spans (trace_id, start_time DESC);
@@ -34,15 +38,16 @@ CREATE INDEX ON spans (status, start_time DESC) WHERE status != 'ok';
 -- AGENT_EVENTS hypertable — agent lifecycle events
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE agent_events (
-    event_id         UUID        PRIMARY KEY,
-    span_id          UUID        REFERENCES spans(span_id),
+    event_id         UUID        NOT NULL,
+    span_id          UUID        NOT NULL,
     trace_id         UUID        NOT NULL,
     session_id       UUID        NOT NULL,
     agent_id         TEXT        NOT NULL,
     event_type       TEXT        NOT NULL,
     timestamp        TIMESTAMPTZ NOT NULL,
     payload          JSONB       NOT NULL DEFAULT '{}',
-    target_agent_id  TEXT
+    target_agent_id  TEXT,
+    PRIMARY KEY (event_id, timestamp)
 );
 SELECT create_hypertable('agent_events', 'timestamp');
 CREATE INDEX ON agent_events (trace_id, timestamp DESC);
@@ -52,7 +57,7 @@ CREATE INDEX ON agent_events (agent_id, event_type, timestamp DESC);
 -- WORKFLOW_TRACES hypertable — aggregated per-trace summary
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE workflow_traces (
-    trace_id             UUID        PRIMARY KEY,
+    trace_id             UUID        NOT NULL,
     session_id           UUID        NOT NULL,
     workflow_name        TEXT,
     start_time           TIMESTAMPTZ NOT NULL,
@@ -65,7 +70,8 @@ CREATE TABLE workflow_traces (
     span_count           INTEGER     NOT NULL DEFAULT 0,
     status               TEXT        NOT NULL DEFAULT 'running',
     failure_mode         TEXT,
-    evaluation_summary   JSONB
+    evaluation_summary   JSONB,
+    PRIMARY KEY (trace_id, start_time)
 );
 SELECT create_hypertable('workflow_traces', 'start_time');
 CREATE INDEX ON workflow_traces (session_id, start_time DESC);
@@ -76,8 +82,8 @@ CREATE INDEX ON workflow_traces (failure_mode, start_time DESC)
 -- EVALUATION_RESULTS hypertable — per-span evaluation output
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE evaluation_results (
-    result_id        UUID        PRIMARY KEY,
-    span_id          UUID        REFERENCES spans(span_id),
+    result_id        UUID        NOT NULL,
+    span_id          UUID        NOT NULL,
     trace_id         UUID        NOT NULL,
     evaluation_type  TEXT        NOT NULL,
     tier_used        INTEGER     NOT NULL CHECK (tier_used IN (1, 2, 3)),
@@ -88,7 +94,8 @@ CREATE TABLE evaluation_results (
     model_used       TEXT,
     latency_ms       FLOAT       NOT NULL DEFAULT 0,
     timestamp        TIMESTAMPTZ NOT NULL,
-    llm_call_made    BOOLEAN     NOT NULL DEFAULT FALSE
+    llm_call_made    BOOLEAN     NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (result_id, timestamp)
 );
 SELECT create_hypertable('evaluation_results', 'timestamp');
 CREATE INDEX ON evaluation_results (trace_id, evaluation_type, timestamp DESC);
@@ -132,13 +139,14 @@ CREATE TABLE circuit_breaker_rules (
 -- CIRCUIT_BREAKER_EVENTS hypertable — Phase 2
 -- ─────────────────────────────────────────────────────────────────────────────
 CREATE TABLE circuit_breaker_events (
-    event_id        UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_id        UUID        NOT NULL DEFAULT gen_random_uuid(),
     rule_id         UUID        REFERENCES circuit_breaker_rules(rule_id),
     trace_id        UUID        NOT NULL,
     session_id      UUID        NOT NULL,
     triggered_at    TIMESTAMPTZ NOT NULL,
     action_taken    TEXT        NOT NULL,
-    trigger_details JSONB       NOT NULL DEFAULT '{}'
+    trigger_details JSONB       NOT NULL DEFAULT '{}',
+    PRIMARY KEY (event_id, triggered_at)
 );
 SELECT create_hypertable('circuit_breaker_events', 'triggered_at');
 

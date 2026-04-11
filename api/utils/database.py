@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -36,7 +37,7 @@ def validate_column_names(names: list[str] | set[str]) -> None:
 
 
 @asynccontextmanager
-async def with_transaction(db: AsyncSession):
+async def with_transaction(db: AsyncSession) -> AsyncIterator[AsyncSession]:
     """
     Context manager for database transactions with automatic rollback on error.
 
@@ -62,7 +63,10 @@ async def get_one_or_none(
 ) -> dict[str, Any] | None:
     """Execute a SQL query and return a single row or None."""
     result = await db.execute(text(sql), params or {})
-    return result.mappings().one_or_none()
+    row = result.mappings().one_or_none()
+    if row is None:
+        return None
+    return dict(row)
 
 
 async def get_all(
@@ -82,9 +86,9 @@ async def get_count(
     params: dict[str, Any] | None = None,
 ) -> int:
     """Get count of rows in a table with optional WHERE clause."""
-    sql = f"SELECT COUNT(*) FROM {table}"
+    sql = f"SELECT COUNT(*) FROM {table}"  # noqa: S608
     if where_clause:
-        sql += f" WHERE {where_clause}"
+        sql += f" WHERE {where_clause}"  # noqa: S608
     result = await db.execute(text(sql), params or {})
     return result.scalar() or 0
 

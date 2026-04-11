@@ -4,12 +4,17 @@ import asyncio
 import json
 import logging
 from collections import defaultdict
-from typing import Any
+from typing import TYPE_CHECKING, Any
+from uuid import UUID
 
 from analyzer.algorithms.bfs import find_cascade_root
 from analyzer.algorithms.dfs import detect_cycles
 from analyzer.algorithms.fsm import SessionFSM, SessionState
 from analyzer.algorithms.sha256 import compute_state_hash, detect_stall
+from analyzer.otlp_parse import normalize_trace_key, parse_otlp_span_to_row
+
+if TYPE_CHECKING:
+    from analyzer.storage import GraphStorage
 
 logger = logging.getLogger(__name__)
 
@@ -17,19 +22,43 @@ logger = logging.getLogger(__name__)
 class GraphBuilder:
     """
     In-memory agent graph builder.
-    Processes spans and events, runs anomaly detection algorithms.
+
+    Processes spans and events, runs anomaly detection algorithms, persists to TimescaleDB when
+    storage is set.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, storage: GraphStorage | None = None) -> None:
+        self._storage = storage
         self._lock = asyncio.Lock()
         # session_id -> list of (src, dst) edges
         self._edges: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        # trace_key (str(UUID)) -> handoff edges for this trace
+        self._edges_by_trace: dict[str, list[tuple[str, str]]] = defaultdict(list)
         # session_id -> SessionFSM
         self._fsms: dict[str, SessionFSM] = defaultdict(SessionFSM)
         # agent_id -> list of recent state hashes
         self._state_hashes: dict[str, list[str]] = defaultdict(list)
-        # trace_id -> list of (agent_id, failed) tuples
+        # trace_id (raw) -> list of (agent_id, failed) tuples
         self._agent_errors: dict[str, list[str]] = defaultdict(list)
+        # trace_key -> workflow_traces.start_time (first span)
+        self._trace_workflow_start: dict[str, Any] = {}
+        # trace_key -> set of agent ids
+        self._trace_agents: dict[str, set[str]] = defaultdict(set)
+        # trace_key -> agent_id -> metadata for dashboard graph nodes
+        self._trace_node_meta: dict[str, dict[str, dict[str, Any]]] = defaultdict(
+            lambda: defaultdict(
+                lambda: {
+                    "span_count": 0,
+                    "agent_name": "",
+                    "framework": "unknown",
+                    "total_cost_usd": 0.0,
+                }
+            )
+        )
+        # trace_key -> workflow display name (first span agent_name)
+        self._trace_workflow_name: dict[str, str] = {}
+        # trace_key -> session UUID
+        self._trace_session: dict[str, Any] = {}
 
     async def process_span(self, data: dict[str, str]) -> None:
         """Process a raw span message from pt:stream:spans."""
@@ -39,14 +68,21 @@ class GraphBuilder:
             logger.warning("Failed to parse span data")
             return
 
-        async with self._lock:
-            await self._process_span_locked(span)
+        row = parse_otlp_span_to_row(span) if self._storage else None
 
-    async def _process_span_locked(self, span: dict[str, Any]) -> None:
+        async with self._lock:
+            await self._process_span_locked(span, row)
+
+    async def _process_span_locked(
+        self,
+        span: dict[str, Any],
+        row: dict[str, Any] | None,
+    ) -> None:
         session_id = self._get_attr(span, "pt.session.id") or span.get("session_id", "")
         agent_id = self._get_attr(span, "pt.agent.id") or span.get("agent_id", "")
-        trace_id = span.get("traceId", "")
-        status = span.get("status", "ok")
+        trace_id_raw = span.get("traceId", "")
+        trace_key = normalize_trace_key(trace_id_raw)
+        status = "error" if self._otlp_status_error(span) else "ok"
 
         if not session_id or not agent_id:
             return
@@ -69,18 +105,131 @@ class GraphBuilder:
 
         # Track errors for cascade detection
         if status == "error":
-            self._agent_errors[trace_id].append(agent_id)
+            self._agent_errors[str(trace_id_raw)].append(agent_id)
             edges = self._edges.get(session_id, [])
             if edges and agent_id:
                 root = find_cascade_root(edges, agent_id)
                 if root != agent_id:
                     logger.warning(
                         "Cascade failure in trace %s: root=%s failed=%s",
-                        trace_id,
+                        trace_id_raw,
                         root,
                         agent_id,
                     )
             fsm.on_quality_drop()
+
+        if self._storage and row and trace_key:
+            inserted = await self._storage.write_span_row(row)
+            if inserted:
+                await self._persist_workflow_for_span(trace_key, row)
+                await self._persist_graph_snapshot(trace_key)
+
+    def _otlp_status_error(self, span: dict[str, Any]) -> bool:
+        st = span.get("status")
+        if isinstance(st, dict):
+            return int(st.get("code", 1)) == 2
+        return False
+
+    async def _persist_workflow_for_span(self, trace_key: str, row: dict[str, Any]) -> None:
+        assert self._storage is not None
+        tid = row["trace_id"]
+        sid = row["session_id"]
+        self._trace_session[trace_key] = sid
+
+        self._trace_agents[trace_key].add(row["agent_id"])
+        meta = self._trace_node_meta[trace_key][row["agent_id"]]
+        meta["span_count"] = int(meta["span_count"]) + 1
+        meta["agent_name"] = row["agent_name"]
+        meta["framework"] = row["framework"]
+        meta["total_cost_usd"] = float(meta["total_cost_usd"]) + float(row.get("cost_usd") or 0.0)
+
+        if trace_key not in self._trace_workflow_name:
+            self._trace_workflow_name[trace_key] = row["agent_name"]
+
+        cost_delta = float(row.get("cost_usd") or 0.0)
+        in_d = int(row.get("input_tokens") or 0)
+        out_d = int(row.get("output_tokens") or 0)
+        wf_status = "failed" if row.get("status") == "error" else "completed"
+        end_t = row.get("end_time")
+        start_t = row["start_time"]
+
+        if trace_key not in self._trace_workflow_start:
+            self._trace_workflow_start[trace_key] = start_t
+            duration_ms = None
+            if end_t is not None:
+                duration_ms = (end_t - start_t).total_seconds() * 1000.0
+            await self._storage.insert_workflow_trace(
+                trace_id=tid,
+                session_id=sid,
+                workflow_name=self._trace_workflow_name.get(trace_key),
+                start_time=start_t,
+                end_time=end_t,
+                duration_ms=duration_ms,
+                total_cost_usd=cost_delta,
+                total_input_tokens=in_d,
+                total_output_tokens=out_d,
+                agent_count=len(self._trace_agents[trace_key]),
+                span_count=1,
+                status=wf_status,
+            )
+        else:
+            wf_start = self._trace_workflow_start[trace_key]
+            update_duration_ms: float | None = None
+            if end_t is not None:
+                update_duration_ms = (end_t - wf_start).total_seconds() * 1000.0
+            await self._storage.update_workflow_trace(
+                trace_id=tid,
+                workflow_start_time=wf_start,
+                end_time=end_t,
+                duration_ms=update_duration_ms,
+                cost_delta=cost_delta,
+                input_tokens_delta=in_d,
+                output_tokens_delta=out_d,
+                agent_count=len(self._trace_agents[trace_key]),
+                span_count_delta=1,
+                status=wf_status,
+            )
+
+    async def _persist_graph_snapshot(self, trace_key: str) -> None:
+        assert self._storage is not None
+        sid = self._trace_session.get(trace_key)
+        if sid is None:
+            return
+        trace_uuid = UUID(trace_key)
+
+        nodes: list[dict[str, Any]] = []
+        for aid, meta in self._trace_node_meta[trace_key].items():
+            nodes.append(
+                {
+                    "agent_id": aid,
+                    "agent_name": meta["agent_name"],
+                    "framework": meta["framework"],
+                    "total_cost_usd": meta["total_cost_usd"],
+                    "span_count": meta["span_count"],
+                    "evaluation_scores": {},
+                }
+            )
+
+        edge_list = self._edges_by_trace[trace_key]
+        ec: dict[tuple[str, str], int] = defaultdict(int)
+        for a, b in edge_list:
+            ec[(a, b)] += 1
+        edges_json = [
+            {"from_agent": a, "to_agent": b, "handoff_count": c} for (a, b), c in ec.items()
+        ]
+
+        cycles = detect_cycles(edge_list) if edge_list else []
+        has_cycle = bool(cycles)
+        cycle_paths = [[str(x) for x in c] for c in cycles] if cycles else []
+
+        await self._storage.write_agent_graph_snapshot(
+            session_id=sid,
+            trace_id=trace_uuid,
+            nodes=nodes,
+            edges=edges_json,
+            has_cycle=has_cycle,
+            cycle_paths=cycle_paths,
+        )
 
     async def process_event(self, data: dict[str, str]) -> None:
         """Process a lifecycle event from pt:stream:events."""
@@ -93,18 +242,32 @@ class GraphBuilder:
             await self._process_event_locked(event)
 
     async def _process_event_locked(self, event: dict[str, Any]) -> None:
-        session_id = event.get("session_id", "")
-        agent_id = event.get("agent_id", "")
-        event_type = event.get("event_type", "")
+        session_id = str(event.get("session_id", "") or "")
+        agent_id = str(event.get("agent_id", "") or "")
+        event_type = str(event.get("event_type", "") or "")
         target_agent_id = event.get("target_agent_id")
+        trace_key = normalize_trace_key(event.get("trace_id"))
 
         if event_type == "handoff" and target_agent_id:
-            self._edges[session_id].append((agent_id, target_agent_id))
-            # Check for cycles
+            self._edges[session_id].append((agent_id, str(target_agent_id)))
+            if trace_key:
+                self._edges_by_trace[trace_key].append((agent_id, str(target_agent_id)))
             cycles = detect_cycles(self._edges[session_id])
             if cycles:
                 logger.warning("Loop detected in session %s: %s", session_id, cycles)
                 self._fsms[session_id].on_quality_drop()
+
+        if self._storage and trace_key and session_id:
+            sid_u = self._coerce_session_uuid(session_id)
+            if sid_u:
+                self._trace_session[trace_key] = sid_u
+                await self._persist_graph_snapshot(trace_key)
+
+    def _coerce_session_uuid(self, session_id: str) -> UUID | None:
+        try:
+            return UUID(session_id.strip())
+        except ValueError:
+            return None
 
     def _get_attr(self, span: dict[str, Any], key: str) -> str | None:
         attrs = span.get("attributes", [])

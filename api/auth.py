@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 from uuid import uuid4
 
 import bcrypt
@@ -23,6 +24,8 @@ BCRYPT_ROUNDS = 12  # Higher work factor for better security
 _bearer_scheme = HTTPBearer()
 _optional_bearer = HTTPBearer(auto_error=False)
 
+_KNOWN_INSECURE_JWT_PLACEHOLDER = "pulsetrace-dev-secret-change-in-prod"  # noqa: S105
+
 
 def _api_key_role() -> str:
     """Read on each request so tests and reloads can change PULSETRACE_API_KEY_ROLE."""
@@ -31,7 +34,7 @@ def _api_key_role() -> str:
 
 def _validate_jwt_secret() -> None:
     """Validate that JWT secret is properly configured."""
-    if JWT_SECRET is None or JWT_SECRET == "pulsetrace-dev-secret-change-in-prod":
+    if JWT_SECRET is None or JWT_SECRET == _KNOWN_INSECURE_JWT_PLACEHOLDER:
         raise ValueError(
             "JWT_SECRET must be configured. " "Do not use the default secret in production."
         )
@@ -53,7 +56,7 @@ def hash_password(password: str) -> str:
     _validate_jwt_secret()
     salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
     hashed = bcrypt.hashpw(password.encode(), salt)
-    return hashed.decode()
+    return str(hashed.decode())
 
 
 def verify_password(password: str, password_hash: str) -> bool:
@@ -105,10 +108,11 @@ def create_access_token(
     if additional_claims:
         payload.update(additional_claims)
 
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    assert JWT_SECRET is not None  # ensured by _validate_jwt_secret()
+    return cast(str, jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM))
 
 
-def decode_access_token(token: str) -> dict:
+def decode_access_token(token: str) -> dict[str, Any]:
     """
     Decode and validate a JWT access token.
 
@@ -134,17 +138,17 @@ def decode_access_token(token: str) -> dict:
                 "require": ["exp", "iat", "iss", "aud"],
             },
         )
-        return payload
-    except jwt.ExpiredSignatureError:
+        return cast(dict[str, Any], payload)
+    except jwt.ExpiredSignatureError as err:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token has expired",
-        )
-    except jwt.InvalidTokenError:
+        ) from err
+    except jwt.InvalidTokenError as err:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or malformed token",
-        )
+        ) from err
 
 
 def try_get_actor_dict(request: Request) -> dict[str, Any] | None:
@@ -205,8 +209,8 @@ async def get_actor(
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
-) -> dict:
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),  # noqa: B008
+) -> dict[str, Any]:
     """
     Get current user from JWT token.
 
@@ -239,7 +243,7 @@ async def get_current_user(
     }
 
 
-def require_role(*roles: str):
+def require_role(*roles: str) -> Callable[..., Any]:
     """
     Dependency to require specific roles for an endpoint.
 
@@ -250,7 +254,9 @@ def require_role(*roles: str):
         Dependency function that checks user role
     """
 
-    async def _check(current_user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    async def _check(
+        current_user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
+    ) -> dict[str, Any]:
         if current_user["role"] not in roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -285,7 +291,8 @@ def create_refresh_token(user_id: str, workspace_id: str) -> str:
         "aud": JWT_AUDIENCE,
     }
 
-    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    assert JWT_SECRET is not None  # ensured by _validate_jwt_secret()
+    return cast(str, jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM))
 
 
 async def add_to_blacklist(token: str) -> None:

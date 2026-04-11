@@ -11,6 +11,8 @@ license = {text = "MIT"}
 dependencies = [
     "redis[asyncio]>=5.0",
     "pulsetrace-storage",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.29",
 ]
 
 [tool.uv.sources]

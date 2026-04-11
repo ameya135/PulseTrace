@@ -13,6 +13,8 @@ interface AgentNodeData extends Record<string, unknown> {
   evaluationScores: Record<string, number>;
 }
 
+type AgentFlowNode = Node<AgentNodeData, "agentNode">;
+
 /** Color of the border for a given set of evaluation scores. */
 function scoreColor(scores: Record<string, number>): string {
   const vals = Object.values(scores);
@@ -52,7 +54,7 @@ function frameworkBadgeStyle(framework: string): CSSProperties {
  * Custom react-flow node that renders the agent name plus a coloured
  * framework badge beneath it.
  */
-function AgentNodeComponent({ data }: NodeProps<AgentNodeData>) {
+function AgentNodeComponent({ data }: NodeProps<AgentFlowNode>) {
   const nodeData = data;
   return (
     <>
@@ -66,9 +68,9 @@ function AgentNodeComponent({ data }: NodeProps<AgentNodeData>) {
   );
 }
 
-const NODE_TYPES = { agentNode: AgentNodeComponent };
+const NODE_TYPES = { agentNode: AgentNodeComponent } satisfies NodeTypes;
 
-function toFlowNodes(nodes: AgentSummary[]): Node<AgentNodeData>[] {
+function toFlowNodes(nodes: AgentSummary[]): AgentFlowNode[] {
   return nodes.map((n, i) => ({
     id: n.agent_id,
     type: "agentNode",

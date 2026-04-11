@@ -70,7 +70,7 @@ class ClickHouseAdapter:
         self,
         url: str | None = None,
         *,
-        client: Any | None = None,
+        client: Any | None = None,  # noqa: ANN401
     ) -> None:
         self._url = (url if url is not None else os.getenv("PULSETRACE_CLICKHOUSE_URL", "")).strip()
         self._client = client
@@ -79,7 +79,7 @@ class ClickHouseAdapter:
     def is_configured(self) -> bool:
         return bool(self._url) or self._client is not None
 
-    def _get_client(self) -> Any:
+    def _get_client(self) -> Any:  # noqa: ANN401
         if self._client is not None:
             return self._client
         import clickhouse_connect
@@ -204,13 +204,13 @@ def _parse_clickhouse_url(url: str) -> tuple[str, int, str, str, str, bool]:
     port = parsed.port or (8443 if parsed.scheme == "https" else 8123)
     path = (parsed.path or "/").strip("/")
     database = path.split("/")[0] if path else "default"
-    username = parsed.username or os.getenv("PULSETRACE_CLICKHOUSE_USER", "default")
-    password = parsed.password or os.getenv("PULSETRACE_CLICKHOUSE_PASSWORD", "")
+    username = str(parsed.username or os.getenv("PULSETRACE_CLICKHOUSE_USER", "default"))
+    password = str(parsed.password or os.getenv("PULSETRACE_CLICKHOUSE_PASSWORD", ""))
     secure = parsed.scheme == "https"
     return host, port, database, username, password, secure
 
 
-def _json_str(v: Any) -> str:
+def _json_str(v: Any) -> str:  # noqa: ANN401
     if v is None:
         return "{}"
     if isinstance(v, str):
@@ -221,7 +221,7 @@ def _json_str(v: Any) -> str:
 def _span_row(s: dict[str, Any]) -> list[Any]:
     from uuid import UUID
 
-    def u(val: Any) -> Any:
+    def u(val: Any) -> Any:  # noqa: ANN401
         if val is None:
             return None
         if isinstance(val, UUID):
@@ -258,7 +258,7 @@ def _span_row(s: dict[str, Any]) -> list[Any]:
 def _eval_row(r: dict[str, Any]) -> list[Any]:
     from uuid import UUID
 
-    def u(val: Any) -> Any:
+    def u(val: Any) -> Any:  # noqa: ANN401
         if val is None:
             return None
         if isinstance(val, UUID):

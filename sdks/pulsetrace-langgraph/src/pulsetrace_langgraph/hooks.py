@@ -32,8 +32,19 @@ class LangGraphTracer:
         self._session_id = session_id or uuid.uuid4()
         self._active_spans: dict[str, tuple[Span, TraceContext]] = {}
 
-    def on_agent_start(self, ctx: TraceContext, agent: AgentNode) -> None:
-        """Called when a LangGraph node begins execution (maps to on_chain_start)."""
+    def on_agent_start(
+        self,
+        ctx: TraceContext,
+        agent: AgentNode,
+        *,
+        span_key: str | None = None,
+    ) -> None:
+        """Called when a LangGraph node begins execution (maps to on_chain_start).
+
+        ``span_key`` disambiguates nested or repeated runs of the same ``agent_id`` (e.g. LangChain
+        ``run_id``). When omitted, ``agent.agent_id`` is used (single-flight per agent id).
+        """
+        key = span_key if span_key is not None else agent.agent_id
         span = Span(
             span_id=ctx.span_id,
             trace_id=ctx.trace_id,
@@ -46,7 +57,7 @@ class LangGraphTracer:
             operation_type="llm_call",
             start_time=datetime.now(tz=UTC),
         )
-        self._active_spans[agent.agent_id] = (span, ctx)
+        self._active_spans[key] = (span, ctx)
 
     def on_message(self, ctx: TraceContext, msg: dict[str, object]) -> None:
         """Called for inter-node messages / handoffs."""
@@ -73,12 +84,23 @@ class LangGraphTracer:
         span.framework = "langgraph"
         self._exporter.export(span)
 
-    def on_agent_end(self, ctx: TraceContext, agent: AgentNode) -> None:
-        """Called when a LangGraph node finishes (maps to on_chain_end)."""
-        entry = self._active_spans.pop(agent.agent_id, None)
+    def on_agent_end(
+        self,
+        ctx: TraceContext,
+        agent: AgentNode,
+        *,
+        span_key: str | None = None,
+        error: BaseException | None = None,
+    ) -> None:
+        """Called when a LangGraph node finishes (maps to on_chain_end / on_chain_error)."""
+        key = span_key if span_key is not None else agent.agent_id
+        entry = self._active_spans.pop(key, None)
         if entry is None:
             return
         span, _ = entry
         span.end_time = datetime.now(tz=UTC)
         span.duration_ms = (span.end_time - span.start_time).total_seconds() * 1000
+        if error is not None:
+            span.status = "error"
+            span.error_message = str(error)
         self._exporter.export(span)

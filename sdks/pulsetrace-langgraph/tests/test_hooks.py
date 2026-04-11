@@ -53,3 +53,28 @@ class TestLangGraphTracer:
         exporter.export.assert_called_once()
         span = exporter.export.call_args[0][0]
         assert span.operation_type == "handoff"
+
+    def test_span_key_allows_same_agent_id_twice(self) -> None:
+        exporter = MagicMock()
+        tracer = LangGraphTracer(exporter=exporter)
+        ctx = TraceContext()
+        node = AgentNode(agent_id="worker", agent_name="Worker", framework="langgraph")
+        c1 = ctx.child()
+        c2 = ctx.child()
+        tracer.on_agent_start(c1, node, span_key="run-a")
+        tracer.on_agent_start(c2, node, span_key="run-b")
+        assert "run-a" in tracer._active_spans and "run-b" in tracer._active_spans
+        tracer.on_agent_end(ctx, node, span_key="run-a")
+        tracer.on_agent_end(ctx, node, span_key="run-b")
+        assert exporter.export.call_count == 2
+
+    def test_on_agent_end_marks_error(self) -> None:
+        exporter = MagicMock()
+        tracer = LangGraphTracer(exporter=exporter)
+        ctx = TraceContext()
+        node = AgentNode(agent_id="worker", agent_name="Worker", framework="langgraph")
+        tracer.on_agent_start(ctx, node)
+        tracer.on_agent_end(ctx, node, error=RuntimeError("boom"))
+        span = exporter.export.call_args[0][0]
+        assert span.status == "error"
+        assert span.error_message == "boom"
