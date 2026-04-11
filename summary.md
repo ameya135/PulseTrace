@@ -2,6 +2,7 @@
 
 | Date       | Request / theme |
 |-----------|------------------|
+| 2026-04-11 | **Git:** Single **`main`** commit removing tracked **`dashboard/node_modules`**, **`analyzer/__pycache__`**, ignoring **`dashboard/dist/`**; agent tests, infra, SDK, and dashboard changes; pre-commit Ruff/mypy fixes; pushed to **`origin/main`**. |
 | 2026-04-11 | **Docker compose API + dashboard auth:** `infra/docker-compose.yml` sets default `PULSETRACE_API_KEY` on `api` and `VITE_PULSETRACE_API_KEY` build arg for `dashboard`; `dashboard/Dockerfile` bakes the key so `/api` requests include `X-API-Key`. |
 | 2026-04-11 | **Analyzer `update_workflow_trace` SQL:** Explicit **`CAST(... AS timestamptz)`** / **`double precision`** for nullable bind params so asyncpg no longer crashes; analyzer can drain Redis and populate dashboard sessions. |
 | 2026-04-11 | **Supervisor and hierarchical callback wiring:** `supervisor_research_math.py` and `hierarchical_content_team.py` now pass `build_langgraph_agent_callback_handler()` into `traced_invoke(...)`, so supervisors and worker agents emit graph spans instead of only tool-owning agents appearing in the dashboard. |

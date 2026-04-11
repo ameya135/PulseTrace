@@ -2,6 +2,8 @@
 
 ## 2026-04-11
 
+- **Repository layout:** `dashboard/node_modules` is no longer tracked (install deps locally); `dashboard/dist/` is gitignored; `analyzer` bytecode is not tracked. Aligns with standard Node/Python practices and smaller clones.
+
 - **Docker stack session list:** Compose `api` service receives `PULSETRACE_API_KEY` (default `pulsetrace-local-dev`); dashboard image is built with matching `VITE_PULSETRACE_API_KEY` so nginx-proxied `/api/v1` calls authenticate and sessions/traces load.
 
 - **Analyzer Timescale updates (asyncpg):** `GraphStorage.update_workflow_trace` uses typed **`CAST`** on **`end_time`** and **`duration_ms`** parameters so the analyzer stays up while merging span aggregates into **`workflow_traces`**.
