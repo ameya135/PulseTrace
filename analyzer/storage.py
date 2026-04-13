@@ -4,9 +4,9 @@ from __future__ import annotations
 import json
 import logging
 import os
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -102,7 +102,10 @@ class GraphStorage:
                 },
             )
             await session.commit()
-        return (res.rowcount or 0) > 0
+        inserted = (res.rowcount or 0) > 0  # type: ignore[attr-defined]
+        if inserted:
+            await self.write_spans_dual([row])
+        return inserted
 
     async def insert_workflow_trace(
         self,
@@ -232,6 +235,53 @@ class GraphStorage:
                 },
             )
             await session.commit()
+
+    async def insert_operational_alert(
+        self,
+        *,
+        alert_id: UUID | None = None,
+        session_id: UUID | None,
+        trace_id: UUID | None,
+        alert_type: str,
+        severity: str,
+        message: str,
+        source: str,
+        payload: dict[str, Any] | None = None,
+        llm_free: bool = True,
+        resolved: bool = False,
+        timestamp: datetime | None = None,
+    ) -> UUID:
+        """Persist a row to ``operational_alerts`` (hypertable)."""
+        aid = alert_id or uuid4()
+        ts = timestamp or datetime.now(tz=UTC)
+        pl = payload or {}
+        async with self._session_factory() as session:
+            await session.execute(
+                text("""
+                    INSERT INTO operational_alerts (
+                        alert_id, session_id, trace_id, alert_type, severity, message,
+                        source, payload, llm_free, resolved, "timestamp"
+                    ) VALUES (
+                        :alert_id, :session_id, :trace_id, :alert_type, :severity, :message,
+                        :source, CAST(:payload AS jsonb), :llm_free, :resolved, :ts
+                    )
+                """),
+                {
+                    "alert_id": aid,
+                    "session_id": session_id,
+                    "trace_id": trace_id,
+                    "alert_type": alert_type,
+                    "severity": severity,
+                    "message": message,
+                    "source": source,
+                    "payload": json.dumps(pl),
+                    "llm_free": llm_free,
+                    "resolved": resolved,
+                    "ts": ts,
+                },
+            )
+            await session.commit()
+        return aid
 
     async def write_agent_event(self, event: dict[str, Any]) -> None:
         """Optional: persist lifecycle events to agent_events (not required for dashboard MVP)."""

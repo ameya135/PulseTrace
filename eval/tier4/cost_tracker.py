@@ -4,7 +4,6 @@ import asyncio
 import logging
 import threading
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -28,7 +27,7 @@ class Tier4CostTracker:
     - Thread-safe operations
     """
 
-    _instance: "Tier4CostTracker | None" = None
+    _instance: Tier4CostTracker | None = None
     _instance_lock = threading.Lock()
 
     def __init__(self) -> None:
@@ -36,7 +35,7 @@ class Tier4CostTracker:
         self._calls: list[dict[str, Any]] = []
 
     @classmethod
-    def get_instance(cls) -> "Tier4CostTracker":
+    def get_instance(cls) -> Tier4CostTracker:
         """Get the singleton instance."""
         if cls._instance is None:
             with cls._instance_lock:
@@ -90,15 +89,17 @@ class Tier4CostTracker:
 
             # Enforce size limit (FIFO)
             if len(self._calls) > _MAX_RECORDS:
-                removed = self._calls.pop(0)
-                logger.debug(f"Cost tracker: removed oldest entry to maintain limit of {_MAX_RECORDS}")
+                self._calls.pop(0)
+                logger.debug(
+                    f"Cost tracker: removed oldest entry to maintain limit of {_MAX_RECORDS}"
+                )
 
         logger.debug(
-            f"Cost recorded",
-            provider=provider,
-            model=model,
-            cost_usd=cost_usd,
-            total_records=len(self._calls),
+            "Cost recorded: provider=%s model=%s cost_usd=%s records=%d",
+            provider,
+            model,
+            cost_usd,
+            len(self._calls),
         )
 
         if _PERSISTENCE_ENABLED:
@@ -196,7 +197,7 @@ class Tier4CostTracker:
                     continue
 
             # Convert to sorted list
-            result = [
+            return [
                 {
                     "date": day,
                     "calls": stats["calls"],
@@ -211,8 +212,6 @@ class Tier4CostTracker:
                 for day, stats in sorted(by_day.items())
             ]
 
-            return result
-
     def get_by_model(self, model: str | None = None) -> dict[str, Any] | None:
         """
         Get cost summary filtered by model.
@@ -224,7 +223,11 @@ class Tier4CostTracker:
             Cost summary for specified model or None if not found
         """
         with self._lock:
-            calls = self._calls if model is None else [c for c in self._calls if c.get("model") == model]
+            calls = (
+                self._calls
+                if model is None
+                else [c for c in self._calls if c.get("model") == model]
+            )
 
             if not calls:
                 return None
@@ -293,7 +296,9 @@ class Tier4CostTracker:
 
             return pruned_count
 
-    def get_monthly_rollup(self, year: int | None = None, month: int | None = None) -> dict[str, Any]:
+    def get_monthly_rollup(
+        self, year: int | None = None, month: int | None = None
+    ) -> dict[str, Any]:
         """
         Get monthly cost rollup.
 
@@ -314,7 +319,8 @@ class Tier4CostTracker:
                 call
                 for call in self._calls
                 if datetime.fromisoformat(call["timestamp"]).replace(tzinfo=UTC).year == target_year
-                and datetime.fromisoformat(call["timestamp"]).replace(tzinfo=UTC).month == target_month
+                and datetime.fromisoformat(call["timestamp"]).replace(tzinfo=UTC).month
+                == target_month
             ]
 
             total_cost = sum(c["cost_usd"] for c in monthly_calls)
@@ -357,25 +363,24 @@ class Tier4CostTracker:
                 "newest_record": self._calls[-1]["timestamp"] if self._calls else None,
             }
 
-    def export(self, format: str = "csv") -> str:
+    def export(self, fmt: str = "csv") -> str:
         """
         Export cost data.
 
         Args:
-            format: Export format ('csv' or 'json')
+            fmt: Export format ('csv' or 'json')
 
         Returns:
             Exported data as string
         """
         with self._lock:
-            if format == "json":
+            if fmt == "json":
                 import json
 
                 return json.dumps(self._calls, indent=2, default=str)
-            elif format == "csv":
-                import io
-
+            if fmt == "csv":
                 import csv
+                import io
 
                 output = io.StringIO()
                 if self._calls:
@@ -384,4 +389,4 @@ class Tier4CostTracker:
                     writer.writerows(self._calls)
 
                 return output.getvalue()
-            raise ValueError(f"Unsupported export format: {format!r}")
+            raise ValueError(f"Unsupported export format: {fmt!r}")

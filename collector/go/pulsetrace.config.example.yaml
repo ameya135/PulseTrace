@@ -1,0 +1,4 @@
+# Example collector configuration (processors are loaded from env for Phase 1).
+# Set: PULSETRACE_SPAN_PROCESSORS=noop
+# Comma-separated names must match built-in registry entries in pkg/plugin/builtin.go.
+processors: []

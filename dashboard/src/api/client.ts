@@ -14,6 +14,7 @@ if (viteApiKey) {
 export interface Span {
   span_id: string;
   trace_id: string;
+  parent_span_id: string | null;
   session_id: string;
   agent_id: string;
   agent_name: string;
@@ -111,10 +112,25 @@ export interface CostTrendResponse {
   points: CostTrendPoint[];
 }
 
+export interface LatencySeriesPoint {
+  bucket: string;
+  p50_ms: number;
+  p90_ms: number;
+  p99_ms: number;
+  span_count: number;
+}
+
+export interface LatencySeriesResponse {
+  interval: "hour" | "day";
+  session_id: string | null;
+  points: LatencySeriesPoint[];
+}
+
 export interface GraphEdge {
   from_agent: string;
   to_agent: string;
   handoff_count?: number;
+  traversal_count?: number;
   edge_type?: string;
 }
 
@@ -228,8 +244,14 @@ export const api = {
   },
 
   traces: {
-    list: (params?: { limit?: number; offset?: number; session_id?: string; status?: string }) =>
-      http.get<PagedResult<Trace>>("/traces", { params }).then((r) => r.data),
+    list: (params?: {
+      limit?: number;
+      offset?: number;
+      session_id?: string;
+      status?: string;
+      min_total_cost?: number;
+      max_total_cost?: number;
+    }) => http.get<PagedResult<Trace>>("/traces", { params }).then((r) => r.data),
     get: (id: string) =>
       http.get<Trace>(`/traces/${id}`).then((r) => r.data),
     spans: (id: string) =>
@@ -241,8 +263,13 @@ export const api = {
   },
 
   agents: {
-    list: (params?: { limit?: number; offset?: number; session_id?: string }) =>
-      http.get<PagedResult<AgentSummary>>("/agents", { params }).then((r) => r.data),
+    list: (params?: {
+      limit?: number;
+      offset?: number;
+      session_id?: string;
+      model?: string;
+      agent_id?: string;
+    }) => http.get<PagedResult<AgentSummary>>("/agents", { params }).then((r) => r.data),
     history: (id: string) =>
       http.get<EvaluationResult[]>(`/agents/${id}/history`).then((r) => r.data),
     costBreakdown: (id: string) =>
@@ -251,8 +278,27 @@ export const api = {
       http.get<AgentRoutingRecommendation>(`/agents/${id}/routing-recommendation`).then((r) => r.data),
     costPrediction: (id: string) =>
       http.get<AgentCostPrediction>(`/agents/${id}/cost-prediction`).then((r) => r.data),
-    costTrend: (params?: { session_id?: string; interval?: "hour" | "day"; limit?: number }) =>
-      http.get<CostTrendResponse>("/agents/cost-trend", { params }).then((r) => r.data),
+    costTrend: (params?: {
+      session_id?: string;
+      interval?: "hour" | "day";
+      limit?: number;
+      model?: string;
+      agent_id?: string;
+      min_cost_usd?: number;
+      max_cost_usd?: number;
+      start_after?: string;
+      end_before?: string;
+    }) => http.get<CostTrendResponse>("/agents/cost-trend", { params }).then((r) => r.data),
+  },
+
+  analytics: {
+    latencySeries: (params?: {
+      session_id?: string;
+      model?: string;
+      interval?: "hour" | "day";
+      limit?: number;
+    }) =>
+      http.get<LatencySeriesResponse>("/analytics/latency-series", { params }).then((r) => r.data),
   },
 
   alerts: {

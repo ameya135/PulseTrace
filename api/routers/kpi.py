@@ -42,7 +42,7 @@ async def _github_stars(repo: str = "pulsetrace/pulsetrace") -> int | None:
         return None
 
 
-@router.get("/internal/kpi")
+@router.get("/internal/kpi")  # type: ignore[misc]
 async def internal_kpi() -> dict[str, Any]:
     """Aggregated internal metrics (extend with billing DB as needed)."""
     stars = await _github_stars()

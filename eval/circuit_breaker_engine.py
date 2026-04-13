@@ -174,8 +174,7 @@ class CircuitBreakerEngine:
                     "alert_type": "quality_threshold",
                     "severity": "critical",
                     "trace_id": trace_id,
-                    "session_id": eval_result.get("session_id")
-                    or eval_result.get("trace_id", ""),
+                    "session_id": eval_result.get("session_id") or eval_result.get("trace_id", ""),
                     "agent_id": agent_id,
                     "evaluation_type": eval_result.get("evaluation_type", ""),
                     "score": score,
@@ -278,6 +277,13 @@ class CircuitBreakerEngine:
                 )
             except Exception as e:
                 logger.warning("Failed to publish circuit breaker event to Redis: %s", e)
+
+        try:
+            from eval.alert_utils import persist_circuit_breaker_operational_alert
+
+            await persist_circuit_breaker_operational_alert(dispatch_alert)
+        except Exception:
+            logger.debug("operational_alerts persist for circuit breaker failed", exc_info=True)
 
         if alert_channels:
             await self._dispatcher.dispatch(dispatch_alert, alert_channels)

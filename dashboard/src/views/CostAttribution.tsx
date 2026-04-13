@@ -11,6 +11,7 @@ import {
   ResponsiveContainer,
   CartesianGrid,
 } from "recharts";
+import { useState } from "react";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { api } from "../api/client";
 
@@ -37,18 +38,56 @@ interface RoutingRecommendationResponse {
 }
 
 export function CostAttribution({ sessionId }: Props) {
+  const [modelFilter, setModelFilter] = useState("");
+  const [agentFilter, setAgentFilter] = useState("");
+  const [minCost, setMinCost] = useState("");
+  const [maxCost, setMaxCost] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  const modelParam = modelFilter.trim() || undefined;
+  const agentParam = agentFilter.trim() || undefined;
+  const minC = minCost.trim() !== "" && !Number.isNaN(parseFloat(minCost)) ? parseFloat(minCost) : undefined;
+  const maxC = maxCost.trim() !== "" && !Number.isNaN(parseFloat(maxCost)) ? parseFloat(maxCost) : undefined;
+  const startAfter = dateFrom ? `${dateFrom}T00:00:00Z` : undefined;
+  const endBefore = dateTo ? `${dateTo}T23:59:59Z` : undefined;
+
   const { data: agentPage, isLoading } = useQuery({
-    queryKey: ["agents", sessionId],
-    queryFn: () => api.agents.list({ session_id: sessionId, limit: 50 }).then((r) => r.items),
+    queryKey: ["agents", sessionId, modelParam, agentParam],
+    queryFn: () =>
+      api.agents
+        .list({
+          session_id: sessionId,
+          model: modelParam,
+          agent_id: agentParam,
+          limit: 50,
+        })
+        .then((r) => r.items),
   });
 
   const { data: costTrend, isLoading: trendLoading } = useQuery({
-    queryKey: ["agents", "cost-trend", sessionId],
+    queryKey: [
+      "agents",
+      "cost-trend",
+      sessionId,
+      modelParam,
+      agentParam,
+      minC,
+      maxC,
+      startAfter,
+      endBefore,
+    ],
     queryFn: () =>
       api.agents.costTrend({
         session_id: sessionId,
         interval: "day",
         limit: 90,
+        model: modelParam,
+        agent_id: agentParam,
+        min_cost_usd: minC,
+        max_cost_usd: maxC,
+        start_after: startAfter,
+        end_before: endBefore,
       }),
   });
 
@@ -88,6 +127,65 @@ export function CostAttribution({ sessionId }: Props) {
   return (
     <div className="flex flex-col gap-6 p-4">
       <h2 className="text-lg font-semibold text-slate-100">Cost Attribution</h2>
+
+      <div className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-700 bg-slate-900/50 p-3 text-sm">
+        <label className="flex flex-col gap-1 text-slate-400">
+          Model
+          <input
+            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200"
+            placeholder="e.g. gpt-4o-mini"
+            value={modelFilter}
+            onChange={(e) => setModelFilter(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-slate-400">
+          Agent id
+          <input
+            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200"
+            placeholder="filter agent_id"
+            value={agentFilter}
+            onChange={(e) => setAgentFilter(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-slate-400">
+          Min $ / span
+          <input
+            type="number"
+            step="any"
+            className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200"
+            value={minCost}
+            onChange={(e) => setMinCost(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-slate-400">
+          Max $ / span
+          <input
+            type="number"
+            step="any"
+            className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200"
+            value={maxCost}
+            onChange={(e) => setMaxCost(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-slate-400">
+          From (UTC day)
+          <input
+            type="date"
+            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-slate-400">
+          To (UTC day)
+          <input
+            type="date"
+            className="rounded border border-slate-600 bg-slate-800 px-2 py-1 text-slate-200"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+          />
+        </label>
+      </div>
 
       {agents.length === 0 && <p className="text-slate-400">No agent data available.</p>}
 

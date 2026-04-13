@@ -25,21 +25,31 @@ router = APIRouter(
 _risk_scorer = RiskScorer()
 _blast = BlastRadiusEstimator()
 _policy_engine = PolicyEngine()
-# policy_id -> serialized policy
-_policies: dict[str, dict[str, Any]] = {}
 
 
-def _sync_engine() -> None:
+async def refresh_policy_engine(db: AsyncSession) -> None:
+    """Rebuild in-memory policy engine from ``aispm_policies`` table."""
     global _policy_engine
+    r = await db.execute(
+        text("""
+            SELECT policy_id::text AS policy_id, name, max_risk_score, action,
+                   max_tool_permissions, allowed_scopes
+            FROM aispm_policies
+            ORDER BY name
+        """)
+    )
     eng = PolicyEngine()
-    for p in _policies.values():
+    for row in r.mappings():
+        scopes = row["allowed_scopes"]
+        if isinstance(scopes, str):
+            scopes = json.loads(scopes) if scopes else None
         eng.add_policy(
             Policy(
-                name=p["name"],
-                max_risk_score=float(p["max_risk_score"]),
-                action=p["action"],
-                max_tool_permissions=p.get("max_tool_permissions"),
-                allowed_scopes=p.get("allowed_scopes"),
+                name=str(row["name"]),
+                max_risk_score=float(row["max_risk_score"]),
+                action=str(row["action"]),
+                max_tool_permissions=row["max_tool_permissions"],
+                allowed_scopes=list(scopes) if isinstance(scopes, list) else scopes,
             )
         )
     _policy_engine = eng
@@ -53,7 +63,7 @@ class PolicyCreate(BaseModel):
     allowed_scopes: list[str] | None = None
 
 
-def _parse_edges(raw: Any) -> list[tuple[str, str]]:
+def _parse_edges(raw: object) -> list[tuple[str, str]]:
     if raw is None:
         return []
     if isinstance(raw, str):
@@ -250,7 +260,8 @@ async def get_blast_radius(
     if trace_id:
         gr = await db.execute(
             text(
-                "SELECT edges FROM agent_graphs WHERE trace_id = :tid ORDER BY last_updated DESC LIMIT 1"
+                "SELECT edges FROM agent_graphs WHERE trace_id = :tid "
+                "ORDER BY last_updated DESC LIMIT 1"
             ),
             {"tid": trace_id},
         )
@@ -286,8 +297,22 @@ async def get_blast_radius(
 
 
 @router.get("/aispm/policies")  # type: ignore[misc]
-async def list_policies() -> dict[str, Any]:
-    return {"items": list(_policies.values()), "total": len(_policies)}
+async def list_policies(db: AsyncSession = Depends(get_db)) -> dict[str, Any]:  # noqa: B008
+    r = await db.execute(
+        text("""
+            SELECT policy_id::text AS policy_id, name, max_risk_score, action,
+                   max_tool_permissions, allowed_scopes, created_at, updated_at
+            FROM aispm_policies
+            ORDER BY name
+        """)
+    )
+    items: list[dict[str, Any]] = []
+    for row in r.mappings():
+        rec = dict(row)
+        if rec.get("allowed_scopes") is not None and isinstance(rec["allowed_scopes"], str):
+            rec["allowed_scopes"] = json.loads(rec["allowed_scopes"])
+        items.append(rec)
+    return {"items": items, "total": len(items)}
 
 
 @router.post(
@@ -295,18 +320,43 @@ async def list_policies() -> dict[str, Any]:
     status_code=201,
     dependencies=[Depends(require_at_least("admin"))],
 )  # type: ignore[misc]
-async def create_policy(body: PolicyCreate) -> dict[str, Any]:
+async def create_policy(
+    body: PolicyCreate,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+) -> dict[str, Any]:
     pid = str(uuid.uuid4())
-    rec = {
-        "policy_id": pid,
-        "name": body.name,
-        "max_risk_score": body.max_risk_score,
-        "action": body.action,
-        "max_tool_permissions": body.max_tool_permissions,
-        "allowed_scopes": body.allowed_scopes,
-    }
-    _policies[pid] = rec
-    _sync_engine()
+    scopes_json = json.dumps(body.allowed_scopes) if body.allowed_scopes is not None else None
+    await db.execute(
+        text("""
+            INSERT INTO aispm_policies (
+                policy_id, name, max_risk_score, action, max_tool_permissions, allowed_scopes
+            ) VALUES (
+                CAST(:pid AS uuid), :name, :max_risk, :action, :mtp, CAST(:scopes AS jsonb)
+            )
+        """),
+        {
+            "pid": pid,
+            "name": body.name,
+            "max_risk": body.max_risk_score,
+            "action": body.action,
+            "mtp": body.max_tool_permissions,
+            "scopes": scopes_json,
+        },
+    )
+    await db.commit()
+    await refresh_policy_engine(db)
+    gr = await db.execute(
+        text(
+            "SELECT policy_id::text AS policy_id, name, max_risk_score, action,"
+            " max_tool_permissions, allowed_scopes FROM aispm_policies "
+            "WHERE policy_id = CAST(:pid AS uuid)"
+        ),
+        {"pid": pid},
+    )
+    row = gr.mappings().one()
+    rec = dict(row)
+    if rec.get("allowed_scopes") is not None and isinstance(rec["allowed_scopes"], str):
+        rec["allowed_scopes"] = json.loads(rec["allowed_scopes"])
     return rec
 
 
@@ -344,6 +394,6 @@ async def aispm_dashboard(
         "summary": {
             "agent_count": len(items),
             "max_risk_score": max_risk,
-            "policy_count": len(_policies),
+            "policy_count": len(_policy_engine._policies),  # noqa: SLF001
         },
     }

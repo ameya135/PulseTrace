@@ -55,9 +55,7 @@ def enable_shared_state_tracking(
 
                 # Wrap CrewAI task context if provided as second positional argument
                 if len(args) > 1 and hasattr(args[1], "write"):
-                    wrapped_context = _wrap_crewai_context(
-                        args[1], context_tracker, "unknown"
-                    )
+                    wrapped_context = _wrap_crewai_context(args[1], context_tracker, "unknown")
                     args = (args[0], wrapped_context) + args[2:]
 
                 # Execute original function
@@ -87,9 +85,9 @@ def _get_or_create_tracker(
     if exporter_id not in _tracker_cache:
         # Create exporter if not provided
         if exporter is None:
-            from pulsetrace_core.exporter import OTLPHTTPExporter
+            from pulsetrace_core.exporter import BatchExporter, OTLPHTTPExporter
 
-            exporter = OTLPHTTPExporter(endpoint="http://localhost:4318/v1/traces")
+            exporter = BatchExporter(OTLPHTTPExporter(endpoint="http://localhost:4318"))
 
         _tracker_cache[exporter_id] = ContextTracker(exporter, redact_callback, max_value_size_mb)
 

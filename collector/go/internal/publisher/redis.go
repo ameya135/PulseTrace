@@ -15,11 +15,12 @@ const (
 
 // eventOperationTypes lists operation types that should fan out to pt:stream:events.
 var eventOperationTypes = map[string]bool{
-	"tool_call":       true,
-	"handoff":         true,
-	"message_send":    true,
-	"message_receive": true,
-	"state_update":    true,
+	"tool_call":           true,
+	"subagent_invocation": true,
+	"handoff":             true,
+	"message_send":        true,
+	"message_receive":     true,
+	"state_update":        true,
 }
 
 // RedisPublisher publishes spans to Redis Streams.
@@ -86,12 +87,15 @@ func (p *RedisPublisher) publishEvent(ctx context.Context, pipe redis.Pipeliner,
 		}
 	}
 	event := map[string]interface{}{
-		"span_id":         span["spanId"],
-		"trace_id":        span["traceId"],
-		"session_id":      getAttr(span, "pt.session.id"),
-		"agent_id":        getAttr(span, "pt.agent.id"),
-		"event_type":      eventType,
-		"target_agent_id": getAttr(span, "pt.handoff.target"),
+		"span_id":    span["spanId"],
+		"trace_id":   span["traceId"],
+		"session_id": getAttr(span, "pt.session.id"),
+		"agent_id":   getAttr(span, "pt.agent.id"),
+		"event_type": eventType,
+		"target_agent_id": firstNonNil(
+			getAttr(span, "pt.handoff.target"),
+			getAttr(span, "pt.subagent.id"),
+		),
 	}
 	data, _ := json.Marshal(event)
 	pipe.XAdd(ctx, &redis.XAddArgs{
@@ -116,6 +120,15 @@ func getAttr(span map[string]interface{}, key string) interface{} {
 			if val, ok := attr["value"].(map[string]interface{}); ok {
 				return val["stringValue"]
 			}
+		}
+	}
+	return nil
+}
+
+func firstNonNil(values ...interface{}) interface{} {
+	for _, value := range values {
+		if value != nil {
+			return value
 		}
 	}
 	return nil

@@ -1,6 +1,7 @@
 //! PulseTrace collector (Rust) — OTLP HTTP + gRPC ingestion with Redis Streams parity to `collector/go`.
 
 mod config;
+mod otlp_convert;
 mod pb;
 mod processor;
 mod publisher;

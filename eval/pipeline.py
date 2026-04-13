@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pulsetrace_core.models import EvaluationResult, Span
 
+    from eval.rag.pipeline import RAGFaithfulnessPipeline
     from eval.tier2.drift import DriftDetector
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,7 @@ class EvalPipeline:
 
             self._tier4_dispatcher = LLMFallbackDispatcher()
 
-        self._rag_pipeline = None  # lazy: eval.rag.pipeline.RAGFaithfulnessPipeline
+        self._rag_pipeline: RAGFaithfulnessPipeline | None = None
 
     def _evaluate_rag(self, span: Span, output_text: str | None) -> EvaluationResult | None:
         """When payloads include retrieved chunks, run RAG faithfulness (BM25 + claims + NER)."""
@@ -277,7 +278,7 @@ class EvalPipeline:
                             result_id=uuid4(),
                             span_id=span.span_id,
                             trace_id=span.trace_id,
-                            evaluation_type=_TIER4_EVAL_TYPES.get(task_type, "quality_regression"),
+                            evaluation_type=_TIER4_EVAL_TYPES.get(task_type, "quality_regression"),  # type: ignore[arg-type]
                             tier_used=4,
                             score=llm_result["score"],
                             confidence=llm_result["confidence"],

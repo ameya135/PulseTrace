@@ -5,7 +5,7 @@ import logging
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from functools import wraps
 from typing import Any
@@ -36,7 +36,7 @@ class StructuredLogger:
         return new_logger
 
     @contextmanager
-    def context(self, **kwargs: Any):
+    def context(self, **kwargs: Any) -> Generator[StructuredLogger, None, None]:
         """Context manager for temporary context."""
         old_context = self._context.copy()
         self._context.update(kwargs)
@@ -187,10 +187,10 @@ def get_metrics() -> MetricsStore:
 
 
 # Decorator for tracking endpoint metrics
-def track_metrics(metric_name: str, tags: dict[str, str] | None = None):
+def track_metrics(metric_name: str, tags: dict[str, str] | None = None) -> Callable[..., Any]:
     """Decorator to track request metrics for an endpoint."""
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(func)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             start_time = asyncio.get_event_loop().time()
@@ -217,10 +217,10 @@ def track_metrics(metric_name: str, tags: dict[str, str] | None = None):
 
 
 # Decorator for tracing
-def traced(span_name: str):
+def traced(span_name: str) -> Callable[..., Any]:
     """Decorator to add tracing context to logs."""
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         @wraps(func)
         async def wrapper(*args: Any, **kwargs: Any) -> Any:
             trace_id = str(uuid.uuid4())
@@ -251,10 +251,7 @@ def extract_request_context(request: Request) -> dict[str, Any]:
         {"token", "access_token", "refresh_token", "code", "password", "secret", "api_key"}
     )
     raw_q = dict(request.query_params)
-    safe_q = {
-        k: ("[redacted]" if k.lower() in sensitive_keys else v)
-        for k, v in raw_q.items()
-    }
+    safe_q = {k: ("[redacted]" if k.lower() in sensitive_keys else v) for k, v in raw_q.items()}
     context: dict[str, Any] = {
         "method": request.method,
         "path": request.url.path,
@@ -281,7 +278,7 @@ def extract_request_context(request: Request) -> dict[str, Any]:
 
 
 # Response time tracking middleware
-class ResponseTimeMiddleware(BaseHTTPMiddleware):
+class ResponseTimeMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """Middleware to track response times."""
 
     def __init__(self, app: object, metrics: MetricsStore | None = None) -> None:

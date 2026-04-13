@@ -1,5 +1,5 @@
 from .context import TraceContext
-from .exporter import OTLPHTTPExporter, SpanExporter
+from .exporter import BatchExporter, OTLPHTTPExporter, SpanExporter
 from .model_versioning import (
     MODEL_BUNDLE_KEY,
     get_expected_bundle_version,
@@ -34,6 +34,7 @@ __all__ = [
     "Tracer",
     "SpanExporter",
     "OTLPHTTPExporter",
+    "BatchExporter",
     "AsyncSpanQueue",
     "maybe_send_telemetry",
     "MODEL_BUNDLE_KEY",

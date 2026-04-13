@@ -19,6 +19,7 @@ class Span(BaseModel):
     operation_type: Literal[
         "llm_call",
         "tool_call",
+        "subagent_invocation",
         "handoff",
         "message_send",
         "message_receive",
@@ -58,6 +59,7 @@ class AgentEvent(BaseModel):
         "start",
         "stop",
         "handoff",
+        "subagent_invocation",
         "tool_invoke",
         "message_send",
         "message_receive",

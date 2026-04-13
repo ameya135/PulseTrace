@@ -1,6 +1,18 @@
 # Features (agent-assisted)
 
+## 2026-04-13
+
+- **Lint / pre-commit hygiene:** Repository changes to satisfy **Ruff** (import layout, `Annotated` FastAPI query params, `ANN401`/`B008`/`E501`/`UP045`, targeted **`S608`** policy via per-file ignore for vetted dynamic SQL) and **mypy** (invalid f-string in Tier 3 model loader). No new product features.
+
+## 2026-04-12
+
+- **Gap-analysis implementation:** Critical dashboard/API integration fixes: WebSockets use **`/api/v1/ws/*`**, optional **`api_key` query param** for browser auth, Vite **`/api` proxy with `ws: true`**, nginx **`/api/`** WebSocket upgrade headers. **Agent Graph** connects to live graph stream and merges updates; analyzer publishes **`pt:graph:{session_id}`** and **`pt:session:{id}:hashes` / `pt:session:{id}:stats`** in Redis; loop detection writes **`operational_alerts`** and **`pt:stream:alerts`**. **Sessions** list/detail return **`status`**, **`start_time`/`end_time`**, **`span_count`** aligned with the dashboard. **`GET /traces`** supports **`start_after`** / **`end_before`**. **`GET /alerts`** reads **`operational_alerts`** with **`session_id`** filter. **Eval** enriches **`span_bridge`** (parent, cost, duration, status); **`CircuitBreakerEngine`** runs in **`eval/main.py`** with DB session factory; warn/fail evals persist as alerts. **AISPM policies** stored in **`aispm_policies`** table with startup reload. **Go collector** **`PULSETRACE_SPAN_PROCESSORS`** pipeline (`ProcessorChain` + registry). **SDK:** LangGraph **`on_state_update`**, OpenAI Agents **`decision`** message op. **Roadmap:** **`Docs/roadmap/prioritized-features.md`**.
+
 ## 2026-04-11
+
+- **Production-scale ingest & reliability:** Collector supports OTLP **protobuf over HTTP**, bounded request bodies, drop metrics + structured ingest stats, sharded batching, async Redis pipeline, and ingest latency histograms. Python SDK **`BatchExporter`** batches exports with exponential backoff retry. Analyzer keeps spans without `pt.session.id` via deterministic synthetic sessions. Optional **ClickHouse** dual-write on span insert and API read path when `PULSETRACE_STORAGE_MODE=clickhouse` (or `PULSETRACE_READ_SPANS_FROM_CLICKHOUSE`). Dashboard **Trace Explorer**, **Latency** analytics, and **Cost Attribution** filters (model, agent, cost range, dates).
+
+- **Subagent-as-tool tracing:** PulseTrace now has first-class support for agent/subgraph invocations performed as tools. `subagent_invocation` spans can be emitted from LangGraph-side instrumentation, collector fan-out turns them into graph events using `pt.subagent.id`, the analyzer persists them as `tool_call` edges with counts, the Agent Graph view renders them with a dotted visual treatment, and the Trace Timeline now shows parent/child span nesting so delegation hierarchies are visible.
 
 - **Repository layout:** `dashboard/node_modules` is no longer tracked (install deps locally); `dashboard/dist/` is gitignored; `analyzer` bytecode is not tracked. Aligns with standard Node/Python practices and smaller clones.
 

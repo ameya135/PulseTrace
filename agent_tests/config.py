@@ -9,7 +9,7 @@ from typing import Any
 
 from langchain_openai import ChatOpenAI
 from pulsetrace_core.context import TraceContext
-from pulsetrace_core.exporter import OTLPHTTPExporter
+from pulsetrace_core.exporter import BatchExporter, OTLPHTTPExporter, SpanExporter
 from pulsetrace_langgraph import LangGraphTracer
 
 
@@ -142,11 +142,11 @@ def build_chat_model() -> ChatOpenAI:
     return ChatOpenAI(**kwargs)
 
 
-def build_exporter() -> OTLPHTTPExporter:
-    return OTLPHTTPExporter(endpoint=get_otlp_endpoint())
+def build_exporter() -> SpanExporter:
+    return BatchExporter(OTLPHTTPExporter(endpoint=get_otlp_endpoint()))
 
 
-def build_tracer(exporter: OTLPHTTPExporter | None = None) -> LangGraphTracer:
+def build_tracer(exporter: SpanExporter | None = None) -> LangGraphTracer:
     return LangGraphTracer(exporter=exporter or build_exporter())
 
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from fastapi import Request, Response
@@ -41,13 +42,13 @@ _AUDIT_SKIP_PATHS = frozenset(
 )
 
 
-class AuditMiddleware(BaseHTTPMiddleware):
+class AuditMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """Append-only audit entries for authenticated HTTP requests."""
 
     async def dispatch(
         self,
         request: Request,
-        call_next,
+        call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         response = await call_next(request)
         path = request.url.path
@@ -71,7 +72,7 @@ class AuditMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class APIKeyMiddleware(BaseHTTPMiddleware):
+class APIKeyMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """
     Middleware for API key and JWT authentication.
 
@@ -93,7 +94,7 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self,
         request: Request,
-        call_next,
+        call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         """Process incoming request with authentication check."""
         # Log context at start
@@ -156,7 +157,7 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
         try:
             from api.auth import decode_access_token
 
-            payload = decode_access_token(token)
+            decode_access_token(token)
             return True
         except Exception:
             logger.debug("Invalid JWT token in request")
@@ -165,7 +166,7 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
     async def _log_request(
         self,
         request: Request,
-        call_next,
+        call_next: Callable[[Request], Awaitable[Response]],
         request_context: dict[str, Any],
     ) -> Response:
         """Log request and forward to next middleware."""
@@ -184,7 +185,7 @@ class APIKeyMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """
     Add security headers to all responses.
 
@@ -213,7 +214,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self,
         request: Request,
-        call_next,
+        call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         """Add security headers to response."""
         response = await call_next(request)
@@ -252,7 +253,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class ResponseTimeMiddleware(BaseHTTPMiddleware):
+class ResponseTimeMiddleware(BaseHTTPMiddleware):  # type: ignore[misc]
     """
     Track response times and log metrics.
 
@@ -276,16 +277,13 @@ class ResponseTimeMiddleware(BaseHTTPMiddleware):
     async def dispatch(
         self,
         request: Request,
-        call_next,
+        call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
         """Track response time and metrics."""
 
         start_time = asyncio.get_event_loop().time()
         response = await call_next(request)
         duration_ms = (asyncio.get_event_loop().time() - start_time) * 1000
-
-        # Extract context
-        context = extract_request_context(request)
 
         # Track metrics
         await self.metrics_store.increment(

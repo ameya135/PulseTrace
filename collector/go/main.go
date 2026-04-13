@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/pulsetrace/collector/internal/config"
+	"github.com/pulsetrace/collector/internal/processor"
 	"github.com/pulsetrace/collector/internal/publisher"
 	"github.com/pulsetrace/collector/internal/receiver"
 )
@@ -20,14 +22,15 @@ func main() {
 	grpcPort := getenvInt("PULSETRACE_GRPC_PORT", 4317)
 
 	pub := publisher.NewRedisPublisher(redisAddr)
-	httpRecv := receiver.NewHTTPReceiver(
-		pub,
-		100*time.Millisecond,
-		500,
-	)
+	asyncPub := processor.NewAsyncPublisher(pub)
+	batchWindow := time.Duration(getenvBatchWindowMs("PULSETRACE_BATCH_WINDOW_MS", 100)) * time.Millisecond
+	sharded := processor.NewShardedBatchers(asyncPub, batchWindow)
+	procs := config.LoadSpanProcessors()
+	sink := processor.NewProcessorChain(sharded, procs)
+	httpRecv := receiver.NewHTTPReceiverWithBatcher(sink)
 
-	// Start gRPC server
-	_, err := receiver.ServeGRPC(pub, grpcPort)
+	// Start gRPC server (same sink as HTTP — shared processor + batch pipeline)
+	_, err := receiver.ServeGRPCWithBatcher(sink, grpcPort)
 	if err != nil {
 		log.Fatalf("failed to start gRPC server: %v", err)
 	}
@@ -70,6 +73,15 @@ func getenv(key, fallback string) string {
 func getenvInt(key string, fallback int) int {
 	if v := os.Getenv(key); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return fallback
+}
+
+func getenvBatchWindowMs(key string, fallback int) int {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			return n
 		}
 	}

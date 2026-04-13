@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { ReactFlow, Background, Controls, Handle, Position, type Node, type Edge, type NodeProps, type NodeTypes } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { type AgentGraph as AgentGraphData, type AgentSummary } from "../api/client";
@@ -106,26 +106,40 @@ function toFlowEdges(
     const fromFw = frameworkByAgent.get(e.from_agent);
     const toFw = frameworkByAgent.get(e.to_agent);
     const isCrossFramework = fromFw !== undefined && toFw !== undefined && fromFw !== toFw;
+    const isToolCall = e.edge_type === "tool_call";
 
-    const baseLabel = e.handoff_count != null ? `${e.handoff_count}×` : undefined;
-    const label = isCrossFramework
-      ? baseLabel
-        ? `${baseLabel} ↔ cross-framework`
-        : "↔ cross-framework"
-      : baseLabel;
+    const count = e.traversal_count ?? e.handoff_count;
+    const baseLabel = count != null ? `${count}×` : undefined;
+    let label = baseLabel;
+    if (isToolCall) {
+      label = baseLabel ? `${baseLabel} tool call` : "tool call";
+    }
+    if (isCrossFramework) {
+      label = label ? `${label} ↔ cross-framework` : "↔ cross-framework";
+    }
 
     return {
       id: `e-${i}`,
       source: e.from_agent,
       target: e.to_agent,
       label,
-      animated: !isCrossFramework,
-      style: isCrossFramework
-        ? { strokeDasharray: "6 3", stroke: "#a78bfa", strokeWidth: 2 }
-        : undefined,
-      labelStyle: isCrossFramework
-        ? { fontSize: 10, fill: "#a78bfa", fontWeight: 600 }
-        : undefined,
+      animated: !isCrossFramework && !isToolCall,
+      style:
+        isToolCall || isCrossFramework
+          ? {
+              strokeDasharray: isToolCall ? "2 4" : "6 3",
+              stroke: isToolCall ? "#38bdf8" : "#a78bfa",
+              strokeWidth: 2,
+            }
+          : undefined,
+      labelStyle:
+        isToolCall || isCrossFramework
+          ? {
+              fontSize: 10,
+              fill: isToolCall ? "#38bdf8" : "#a78bfa",
+              fontWeight: 600,
+            }
+          : undefined,
     };
   });
 }
@@ -137,23 +151,45 @@ interface Props {
 }
 
 export function AgentGraph({ graph, sessionId, onNodeClick }: Props) {
-  const frameworkByAgent = new Map(graph.nodes.map((n) => [n.agent_id, n.framework]));
-  const nodes = toFlowNodes(graph.nodes);
-  const edges = toFlowEdges(graph.edges, frameworkByAgent);
-  const wsRef = useRef<ReturnType<typeof getWS> | null>(null);
+  const [liveGraph, setLiveGraph] = useState(graph);
+  useEffect(() => {
+    setLiveGraph(graph);
+  }, [graph]);
+
+  const display = liveGraph;
+  const frameworkByAgent = new Map(display.nodes.map((n) => [n.agent_id, n.framework]));
+  const nodes = toFlowNodes(display.nodes);
+  const edges = toFlowEdges(display.edges, frameworkByAgent);
 
   useEffect(() => {
     if (!sessionId) return;
-    const ws = getWS(`/ws/graph/${sessionId}`);
-    wsRef.current = ws;
+    const path = `/api/v1/ws/graph/${sessionId}`;
+    const ws = getWS(path);
+    const apiKey = import.meta.env.VITE_PULSETRACE_API_KEY ?? "";
+    ws.connect(
+      path,
+      (raw) => {
+        const msg = raw as { event_type?: string; data?: AgentGraphData };
+        if (msg?.event_type === "graph_update" && msg.data?.nodes && msg.data.edges) {
+          const d = msg.data;
+          setLiveGraph({
+            nodes: d.nodes,
+            edges: d.edges,
+            has_cycle: d.has_cycle ?? false,
+            cycle_paths: d.cycle_paths ?? [],
+          });
+        }
+      },
+      apiKey || undefined,
+    );
     return () => ws.disconnect();
   }, [sessionId]);
 
   return (
     <div className="relative h-full w-full" style={{ minHeight: 500 }}>
-      {graph.has_cycle && (
+      {display.has_cycle && (
         <div className="absolute top-2 left-2 z-10 rounded bg-red-600 px-3 py-1 text-sm font-semibold text-white shadow">
-          ⚠ Cycle Detected — {graph.cycle_paths.length} path(s)
+          ⚠ Cycle Detected — {display.cycle_paths.length} path(s)
         </div>
       )}
 

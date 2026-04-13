@@ -88,7 +88,11 @@ class A2ATracer:
 
     Usage::
 
-        tracer = A2ATracer(exporter=OTLPHTTPExporter(), server_name="autogen-agent")
+        from pulsetrace_core.exporter import BatchExporter, OTLPHTTPExporter
+
+        tracer = A2ATracer(
+            exporter=BatchExporter(OTLPHTTPExporter()), server_name="autogen-agent"
+        )
         with tracer.handle_delegation(
             headers=request.headers,
             tool_name="summarize",

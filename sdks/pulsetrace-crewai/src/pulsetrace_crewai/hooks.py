@@ -52,6 +52,7 @@ class CrewAITracer:
             "message_receive": "message_receive",
             "handoff": "handoff",
             "tool_call": "tool_call",
+            "subagent_invocation": "subagent_invocation",
             "state_update": "state_update",
         }
         op = op_map.get(event, "message_send")
@@ -63,7 +64,7 @@ class CrewAITracer:
             agent_id=str(msg.get("source_agent_id", "unknown")),
             agent_name=str(msg.get("source_agent_id", "unknown")),
             framework="crewai",
-            operation_type=op,
+            operation_type=op,  # type: ignore[arg-type]
             start_time=datetime.now(tz=UTC),
             end_time=datetime.now(tz=UTC),
             otel_attributes={

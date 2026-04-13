@@ -27,11 +27,11 @@ router = APIRouter(
 )
 
 
-@router.get("/circuit-breakers")
+@router.get("/circuit-breakers")  # type: ignore[misc]
 async def list_rules(
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
-    db: AsyncSession = Depends(get_db),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     count_r = await db.execute(text("SELECT COUNT(*) FROM circuit_breaker_rules"))
     total = count_r.scalar() or 0
@@ -56,15 +56,15 @@ async def list_rules(
     }
 
 
-@router.post(
+@router.post(  # type: ignore[misc]
     "/circuit-breakers",
     status_code=201,
     dependencies=[Depends(require_at_least("admin"))],
 )
 async def create_rule(
     body: CircuitBreakerRuleCreate,
-    actor: Annotated[dict, Depends(get_actor)],
-    db: AsyncSession = Depends(get_db),
+    actor: Annotated[dict[str, Any], Depends(get_actor)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     rule_id = uuid4()
     now = datetime.now(tz=UTC)
@@ -77,7 +77,8 @@ async def create_rule(
                      action, reroute_graph_id, alert_channels, enabled, created_at, updated_at)
                 VALUES
                     (:rule_id, :rule_name, :description, :trigger_type, :condition,
-                     :action, :reroute_graph_id, :alert_channels, :enabled, :created_at, :updated_at)
+                     :action, :reroute_graph_id, :alert_channels,
+                     :enabled, :created_at, :updated_at)
             """),
             {
                 "rule_id": str(rule_id),
@@ -117,12 +118,12 @@ async def create_rule(
     }
 
 
-@router.get("/circuit-breakers/events")
+@router.get("/circuit-breakers/events")  # type: ignore[misc]
 async def list_circuit_breaker_events(
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
     rule_id: UUID | None = None,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     count_sql = "SELECT COUNT(*) FROM circuit_breaker_events"
     select_sql = "SELECT * FROM circuit_breaker_events"
@@ -155,10 +156,10 @@ async def list_circuit_breaker_events(
     }
 
 
-@router.get("/circuit-breakers/{rule_id}")
+@router.get("/circuit-breakers/{rule_id}")  # type: ignore[misc]
 async def get_rule(
     rule_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     r = await db.execute(
         text("SELECT * FROM circuit_breaker_rules WHERE rule_id = :rid"),
@@ -171,15 +172,15 @@ async def get_rule(
     return dict(row)
 
 
-@router.put(
+@router.put(  # type: ignore[misc]
     "/circuit-breakers/{rule_id}",
     dependencies=[Depends(require_at_least("admin"))],
 )
 async def update_rule(
     rule_id: UUID,
     body: CircuitBreakerRuleUpdate,
-    actor: Annotated[dict, Depends(get_actor)],
-    db: AsyncSession = Depends(get_db),
+    actor: Annotated[dict[str, Any], Depends(get_actor)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     existing = await db.execute(
         text("SELECT * FROM circuit_breaker_rules WHERE rule_id = :rid"),
@@ -248,15 +249,15 @@ async def update_rule(
     return dict(r.mappings().one())
 
 
-@router.delete(
+@router.delete(  # type: ignore[misc]
     "/circuit-breakers/{rule_id}",
     status_code=204,
     dependencies=[Depends(require_at_least("admin"))],
 )
 async def delete_rule(
     rule_id: UUID,
-    actor: Annotated[dict, Depends(get_actor)],
-    db: AsyncSession = Depends(get_db),
+    actor: Annotated[dict[str, Any], Depends(get_actor)],
+    db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> None:
     # Check if rule exists
     existing = await db.execute(

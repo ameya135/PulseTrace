@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from typing import Any
 
@@ -143,7 +143,7 @@ class ModelLoader:
         return self._model
 
     @contextmanager
-    def use(self, fallback: Any = None):
+    def use(self, fallback: Any = None) -> Generator[Any, None, None]:
         """
         Context manager for using the model temporarily.
 
@@ -279,7 +279,10 @@ async def load_model_async(name: str, force: bool = False) -> bool:
     """
     loop = asyncio.get_event_loop()
     return await loop.run_in_executor(
-        None, lambda: load_model(name) if not force else get_model_loader(name).load(force)
+        None,
+        lambda: load_model(name)
+        if not force
+        else (_model_loaders[name].load(force) if name in _model_loaders else False),
     )
 
 
@@ -319,7 +322,7 @@ def with_graceful_degradation(
     fallback_value: Any = None,
     fallback_verdict: str = "unknown",
     fallback_confidence: float = 0.0,
-):
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """
     Decorator to handle model failures gracefully.
 
@@ -332,7 +335,7 @@ def with_graceful_degradation(
         Decorator function
     """
 
-    def decorator(func: Callable) -> Callable:
+    def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             try:
                 return func(*args, **kwargs)
@@ -355,7 +358,7 @@ def with_graceful_degradation(
                         tier_used=kwargs.get("tier_used", 1),
                         score=0.0,
                         confidence=fallback_confidence,
-                        verdict=fallback_verdict,
+                        verdict=fallback_verdict,  # type: ignore[arg-type]
                         details={"error": str(e)},
                         latency_ms=0.0,
                         timestamp=datetime.now(tz=UTC),

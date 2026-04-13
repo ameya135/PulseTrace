@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from pulsetrace_core.models import EvaluationResult, Span
 
-from eval.utils.model import get_model_loader
+from eval.utils.model import ModelLoader, get_model_loader
 from eval.utils.text import extract_input_text, extract_output_text, sanitize_for_prompt
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,7 @@ class FaithfulnessEvaluator:
         Args:
             pipeline: Pre-loaded MiniCheck pipeline (if None, will load from shared cache)
         """
+        self._pipeline_loader: ModelLoader | None
         if pipeline is None:
             # Get from shared model loader (thread-safe)
             self._pipeline_loader = get_model_loader(
@@ -172,7 +173,7 @@ class FaithfulnessEvaluator:
             tier_used=3,
             score=score,
             confidence=confidence,
-            verdict=verdict,
+            verdict=verdict,  # type: ignore[arg-type]
             details={
                 "label": label,
                 "raw_output": result["raw_output"],

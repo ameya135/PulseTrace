@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 license = {text = "MIT"}
 dependencies = [
     "pulsetrace-aispm",
+    "pulsetrace-storage",
     "fastapi>=0.110",
     "uvicorn[standard]>=0.29",
     "sqlalchemy[asyncio]>=2.0",
@@ -24,6 +25,7 @@ dependencies = [
 
 [tool.uv.sources]
 pulsetrace-aispm = { path = "../aispm", editable = true }
+pulsetrace-storage = { path = "../storage", editable = true }
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.23", "httpx>=0.27"]

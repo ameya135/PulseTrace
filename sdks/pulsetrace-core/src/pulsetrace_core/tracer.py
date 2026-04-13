@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import os
-import uuid
 import hashlib
 import json
+import os
+import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -17,6 +17,7 @@ _Framework = Literal["langgraph", "autogen", "crewai", "mcp", "openai-agents", "
 _OperationType = Literal[
     "llm_call",
     "tool_call",
+    "subagent_invocation",
     "handoff",
     "message_send",
     "message_receive",
@@ -54,7 +55,10 @@ class Tracer:
         *,
         context: TraceContext | None = None,
     ) -> Generator[Span, None, None]:
-        """Start a span. If ``context`` is set, it is used as-is (no child()); use for MCP/outbound alignment."""
+        """Start a span.
+
+        If ``context`` is set, it is used as-is (no child()); use for MCP/outbound alignment.
+        """
         if context is not None:
             ctx = context
         elif parent_ctx is not None:

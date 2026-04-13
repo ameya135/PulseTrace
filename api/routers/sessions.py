@@ -27,8 +27,18 @@ async def list_sessions(
     rows_r = await db.execute(
         text("""
             SELECT session_id,
-                   MIN(start_time) AS first_seen, MAX(start_time) AS last_seen,
-                   COUNT(*) AS trace_count, SUM(total_cost_usd) AS total_cost_usd
+                   MIN(start_time) AS first_seen,
+                   MAX(start_time) AS last_seen,
+                   MIN(start_time) AS start_time,
+                   MAX(start_time) AS end_time,
+                   COUNT(*) AS trace_count,
+                   SUM(span_count)::bigint AS span_count,
+                   SUM(total_cost_usd) AS total_cost_usd,
+                   CASE
+                       WHEN bool_or(status = 'running') THEN 'running'
+                       WHEN bool_or(status IN ('failed', 'timed_out')) THEN 'failed'
+                       ELSE 'completed'
+                   END AS status
             FROM workflow_traces
             GROUP BY session_id
             ORDER BY last_seen DESC
@@ -52,11 +62,20 @@ async def get_session(
     r = await db.execute(
         text("""
             SELECT session_id,
-                   MIN(start_time) AS first_seen, MAX(start_time) AS last_seen,
+                   MIN(start_time) AS first_seen,
+                   MAX(start_time) AS last_seen,
+                   MIN(start_time) AS start_time,
+                   MAX(start_time) AS end_time,
                    COUNT(*) AS trace_count,
+                   SUM(span_count)::bigint AS span_count,
                    SUM(total_cost_usd) AS total_cost_usd,
                    SUM(total_input_tokens) AS total_input_tokens,
-                   SUM(total_output_tokens) AS total_output_tokens
+                   SUM(total_output_tokens) AS total_output_tokens,
+                   CASE
+                       WHEN bool_or(status = 'running') THEN 'running'
+                       WHEN bool_or(status IN ('failed', 'timed_out')) THEN 'failed'
+                       ELSE 'completed'
+                   END AS status
             FROM workflow_traces
             WHERE session_id = :sid
             GROUP BY session_id

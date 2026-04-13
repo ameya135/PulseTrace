@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, ValidationInfo, field_validator
 
 from api.utils.validation import validate_alert_channel
 
@@ -76,7 +76,7 @@ class CircuitBreakerRuleCreate(BaseModel):
 
     @field_validator("reroute_graph_id")
     @classmethod
-    def validate_reroute(cls, v: str | None, info: field_validator.ValidationInfo) -> str | None:
+    def validate_reroute(cls, v: str | None, info: ValidationInfo) -> str | None:
         """Validate reroute_graph_id when action is reroute."""
         if info.data.get("action") == "reroute" and v is None:
             raise ValueError("reroute_graph_id is required when action is 'reroute'")
@@ -116,7 +116,7 @@ class CircuitBreakerRuleUpdate(BaseModel):
 
     @field_validator("reroute_graph_id")
     @classmethod
-    def validate_reroute(cls, v: str | None, info: field_validator.ValidationInfo) -> str | None:
+    def validate_reroute(cls, v: str | None, info: ValidationInfo) -> str | None:
         """Validate reroute_graph_id when action is reroute."""
         if info.data.get("action") == "reroute" and v is None:
             raise ValueError("reroute_graph_id is required when action is 'reroute'")
@@ -124,7 +124,7 @@ class CircuitBreakerRuleUpdate(BaseModel):
 
     @field_validator("alert_channels")
     @classmethod
-    def validate_channels(cls, v: list[str] | None) -> list[str]:
+    def validate_channels(cls, v: list[str] | None) -> list[str] | None:
         """Validate alert channel formats."""
         if v is None:
             return v

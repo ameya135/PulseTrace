@@ -13,9 +13,9 @@ from api.rbac import require_at_least
 router = APIRouter(tags=["audit"], dependencies=[Depends(require_at_least("admin"))])
 
 
-@router.get("/audit/logs")
+@router.get("/audit/logs")  # type: ignore[misc]
 async def list_audit_logs(
-    _actor: Annotated[dict, Depends(get_actor)],
+    _actor: Annotated[dict[str, Any], Depends(get_actor)],
     actor_id: str | None = None,
     action: AuditAction | None = None,
     resource_type: str | None = None,

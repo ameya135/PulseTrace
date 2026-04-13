@@ -11,11 +11,15 @@ import { SessionAnalytics } from "./views/SessionAnalytics";
 import { Tier4Usage } from "./views/Tier4Usage";
 import { MemoryMap } from "./views/MemoryMap";
 import { AISPMRisk } from "./views/AISPMRisk";
+import { TraceExplorer } from "./views/TraceExplorer";
+import { LatencyAnalytics } from "./views/LatencyAnalytics";
 import { SlotRenderer } from "./plugins/registry";
 
 const TABS = [
   { id: "graph", label: "Agent Graph" },
   { id: "timeline", label: "Trace Timeline" },
+  { id: "explorer", label: "Trace Explorer" },
+  { id: "latency", label: "Latency" },
   { id: "failures", label: "Failure Analysis" },
   { id: "alerts", label: "Loop Alerts" },
   { id: "costs", label: "Cost Attribution" },
@@ -134,6 +138,10 @@ export function App() {
         {activeTab === "timeline" && !selectedTraceId && (
           <p className="p-4 text-slate-500">Select a trace to view its timeline.</p>
         )}
+
+        {activeTab === "explorer" && <TraceExplorer sessionId={selectedSessionId} />}
+
+        {activeTab === "latency" && <LatencyAnalytics sessionId={selectedSessionId} />}
 
         {activeTab === "failures" && selectedTraceId && (
           <FailureAnalysis traceId={selectedTraceId} />

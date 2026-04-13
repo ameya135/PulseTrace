@@ -44,6 +44,13 @@ func TestHTTPReceiverAcceptsValidOTLP(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("expected 200 got %d", w.Code)
 	}
+	var ingest map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &ingest); err != nil {
+		t.Fatalf("response JSON: %v", err)
+	}
+	if int(ingest["accepted"].(float64)) != 1 {
+		t.Errorf("accepted want 1 got %v", ingest["accepted"])
+	}
 
 	time.Sleep(200 * time.Millisecond) // wait for batch window
 	if mockPub.PublishCount() == 0 {
@@ -65,5 +72,13 @@ func TestHTTPReceiverDropsMalformedSpan(t *testing.T) {
 
 	if mockPub.PublishCount() != 0 {
 		t.Error("malformed payload should not produce publish calls")
+	}
+	var resp map[string]interface{}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("response: %v", err)
+	}
+	dropped, _ := resp["dropped"].(float64)
+	if dropped < 1 {
+		t.Errorf("expected dropped >= 1, got %v", resp["dropped"])
 	}
 }

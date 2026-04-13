@@ -13,4 +13,5 @@ class BM25Scorer:
             return []
         tokenized = [doc.lower().split() for doc in chunks]
         bm25 = BM25Okapi(tokenized)
-        return bm25.get_scores(query.lower().split()).tolist()
+        scores: list[float] = bm25.get_scores(query.lower().split()).tolist()
+        return scores

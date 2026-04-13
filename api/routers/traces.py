@@ -1,12 +1,20 @@
 from __future__ import annotations
 
-from typing import Any, Optional
+import asyncio
+from datetime import datetime
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from api.ch_reads import (
+    clickhouse_reader,
+    normalize_eval_row,
+    normalize_span_row,
+    use_clickhouse_for_analytics_reads,
+)
 from api.db import get_db
 from api.rbac import require_at_least
 
@@ -20,8 +28,24 @@ router = APIRouter(
 async def list_traces(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    session_id: Optional[UUID] = None,  # noqa: UP007
-    status: Optional[str] = None,  # noqa: UP007
+    session_id: UUID | None = None,
+    status: str | None = None,
+    min_total_cost: Annotated[
+        float | None,
+        Query(description="Minimum workflow total_cost_usd"),
+    ] = None,
+    max_total_cost: Annotated[
+        float | None,
+        Query(description="Maximum workflow total_cost_usd"),
+    ] = None,
+    start_after: Annotated[
+        datetime | None,
+        Query(description="Include traces with start_time >= this (UTC)"),
+    ] = None,
+    end_before: Annotated[
+        datetime | None,
+        Query(description="Include traces with start_time <= this (UTC)"),
+    ] = None,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
     """List workflow traces with optional filtering.
@@ -41,6 +65,18 @@ async def list_traces(
     if status is not None:
         filters.append("status = :status")
         params["status"] = status
+    if min_total_cost is not None:
+        filters.append("total_cost_usd >= :min_total_cost")
+        params["min_total_cost"] = min_total_cost
+    if max_total_cost is not None:
+        filters.append("total_cost_usd <= :max_total_cost")
+        params["max_total_cost"] = max_total_cost
+    if start_after is not None:
+        filters.append("start_time >= :start_after")
+        params["start_after"] = start_after
+    if end_before is not None:
+        filters.append("start_time <= :end_before")
+        params["end_before"] = end_before
 
     base_where = (" WHERE " + " AND ".join(filters)) if filters else ""
 
@@ -74,6 +110,11 @@ async def get_trace_spans(
     trace_id: UUID,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> list[dict[str, Any]]:
+    if use_clickhouse_for_analytics_reads():
+        ch = clickhouse_reader()
+        if ch is not None:
+            rows = await asyncio.to_thread(ch.query_spans, str(trace_id))
+            return [normalize_span_row(x) for x in rows]
     r = await db.execute(
         text("SELECT * FROM spans WHERE trace_id = :tid ORDER BY start_time"),
         {"tid": str(trace_id)},
@@ -101,6 +142,11 @@ async def get_trace_evaluations(
     trace_id: UUID,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> list[dict[str, Any]]:
+    if use_clickhouse_for_analytics_reads():
+        ch = clickhouse_reader()
+        if ch is not None:
+            rows = await asyncio.to_thread(ch.query_evaluations, str(trace_id))
+            return [normalize_eval_row(x) for x in rows]
     r = await db.execute(
         text("SELECT * FROM evaluation_results WHERE trace_id = :tid ORDER BY timestamp DESC"),
         {"tid": str(trace_id)},

@@ -4,6 +4,7 @@ RUN useradd -r -u 999 -m ptapi
 COPY . /app
 # Local monorepo package (uv.sources in pyproject is not read by pip).
 RUN pip install -e /app/aispm/ --no-cache-dir && \
+    pip install -e /app/storage/ --no-cache-dir && \
     pip install -e /app/api/ --no-cache-dir && \
     chown -R ptapi:ptapi /app
 USER ptapi

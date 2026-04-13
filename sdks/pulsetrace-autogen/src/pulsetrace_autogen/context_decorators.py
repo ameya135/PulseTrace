@@ -87,9 +87,9 @@ def _get_or_create_tracker(
     if exporter_id not in _tracker_cache:
         # Create exporter if not provided
         if exporter is None:
-            from pulsetrace_core.exporter import OTLPHTTPExporter
+            from pulsetrace_core.exporter import BatchExporter, OTLPHTTPExporter
 
-            exporter = OTLPHTTPExporter(endpoint="http://localhost:4318/v1/traces")
+            exporter = BatchExporter(OTLPHTTPExporter(endpoint="http://localhost:4318"))
 
         _tracker_cache[exporter_id] = ContextTracker(exporter, redact_callback, max_value_size_mb)
 

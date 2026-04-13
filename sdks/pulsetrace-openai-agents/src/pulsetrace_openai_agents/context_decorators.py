@@ -57,9 +57,9 @@ def _get_or_create_tracker(
     exporter_id = id(exporter) if exporter else id(None)
     if exporter_id not in _tracker_cache:
         if exporter is None:
-            from pulsetrace_core.exporter import OTLPHTTPExporter
+            from pulsetrace_core.exporter import BatchExporter, OTLPHTTPExporter
 
-            exporter = OTLPHTTPExporter(endpoint="http://localhost:4318/v1/traces")
+            exporter = BatchExporter(OTLPHTTPExporter(endpoint="http://localhost:4318"))
         _tracker_cache[exporter_id] = ContextTracker(exporter, redact_callback, max_value_size_mb)
     return _tracker_cache[exporter_id]
 
@@ -79,14 +79,14 @@ class _WrappedOpenAIStateDict(dict[str, Any]):
         self._agent_id = agent_id
         self._span_id = span_id or uuid4()
 
-    def __setitem__(self, key: str, value: Any) -> None:
+    def __setitem__(self, key: str, value: Any) -> None:  # noqa: ANN401
         super().__setitem__(key, value)
         try:
             self._tracker.track_write(key, value, self._agent_id, self._span_id)
         except Exception as e:
             logger.error("track_write failed: %s", e, exc_info=True)
 
-    def __getitem__(self, key: str) -> Any:
+    def __getitem__(self, key: str) -> Any:  # noqa: ANN401
         found = False
         try:
             v = super().__getitem__(key)
@@ -100,7 +100,7 @@ class _WrappedOpenAIStateDict(dict[str, Any]):
             logger.error("track_read failed: %s", e, exc_info=True)
         return v
 
-    def get(self, key: str, default: Any = None) -> Any:  # type: ignore[override]
+    def get(self, key: str, default: Any = None) -> Any:  # type: ignore[override]  # noqa: ANN401
         found = key in self
         v = super().get(key, default)
         try:

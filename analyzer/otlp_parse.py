@@ -6,9 +6,16 @@ import json
 import logging
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid5
 
 logger = logging.getLogger(__name__)
+
+# Deterministic synthetic session ids when OTLP lacks pt.session.id (e.g. OpenAI events).
+_SYNTHETIC_SESSION_NS = UUID("018e5c6b-0a0a-7e00-8000-000000000001")
+
+
+def synthetic_session_id_from_trace(trace_id: UUID) -> UUID:
+    return uuid5(_SYNTHETIC_SESSION_NS, str(trace_id))
 
 
 def normalize_trace_key(trace_id: object) -> str | None:
@@ -124,13 +131,20 @@ def parse_otlp_span_to_row(span: dict[str, Any]) -> dict[str, Any] | None:
 
     session_s = _get_attr(span, "pt.session.id") or span.get("session_id")
     if not session_s:
-        logger.debug("Skipping span without session id: trace=%s", trace_id)
-        return None
-    try:
-        session_id = UUID(session_s.strip())
-    except ValueError:
-        logger.warning("Invalid session UUID: %s", session_s)
-        return None
+        session_id = synthetic_session_id_from_trace(trace_id)
+        logger.warning(
+            "Span missing pt.session.id; using synthetic session %s for trace %s",
+            session_id,
+            trace_id,
+        )
+    else:
+        try:
+            session_id = UUID(session_s.strip())
+        except ValueError:
+            logger.warning(
+                "Invalid session UUID %s; using synthetic for trace %s", session_s, trace_id
+            )
+            session_id = synthetic_session_id_from_trace(trace_id)
 
     agent_id = _get_attr(span, "pt.agent.id") or span.get("agent_id") or ""
     agent_name_attr = _get_attr(span, "pt.agent.name")
@@ -161,6 +175,8 @@ def parse_otlp_span_to_row(span: dict[str, Any]) -> dict[str, Any] | None:
     code = 1
     if isinstance(st, dict):
         code = int(st.get("code", 1))
+    elif isinstance(st, int):
+        code = int(st)
     status = "error" if code == 2 else "ok"
 
     model = _get_attr(span, "gen_ai.request.model") or None

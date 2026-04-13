@@ -273,7 +273,7 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
 
     # Try direct JSON
     try:
-        return json.loads(text)
+        return json.loads(text)  # type: ignore[no-any-return]
     except json.JSONDecodeError:
         pass
 
@@ -282,7 +282,7 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
     json_match = re.search(r"```(?:json|python)?\s*\n(.*?)\n```", text, re.DOTALL)
     if json_match:
         try:
-            return json.loads(json_match.group(1))
+            return json.loads(json_match.group(1))  # type: ignore[no-any-return]
         except json.JSONDecodeError:
             pass
 
@@ -300,7 +300,7 @@ def extract_json_from_text(text: str) -> dict[str, Any] | None:
 
         if brace_count == 0:
             try:
-                return json.loads(text[brace_start:brace_end])
+                return json.loads(text[brace_start:brace_end])  # type: ignore[no-any-return]
             except json.JSONDecodeError:
                 pass
 

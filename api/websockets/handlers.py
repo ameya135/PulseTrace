@@ -25,6 +25,8 @@ def _ws_authorized(websocket: WebSocket) -> bool:
     )
     if not api_key and not jwt_secret and allow_insecure:
         return True
+    if api_key and websocket.query_params.get("api_key", "") == api_key:
+        return True
     if api_key and websocket.headers.get("x-api-key", "") == api_key:
         return True
     auth = websocket.headers.get("authorization", "")
@@ -53,7 +55,15 @@ async def _stream_bridge(ws: WebSocket, stream_key: str) -> None:
                 for msg_id, data in messages:
                     last_id = msg_id
                     try:
-                        await ws.send_json(data)
+                        payload = dict(data)
+                        raw_inner = payload.get("data")
+                        if isinstance(raw_inner, str):
+                            try:
+                                await ws.send_json(json.loads(raw_inner))
+                                continue
+                            except json.JSONDecodeError:
+                                pass
+                        await ws.send_json(payload)
                     except Exception:
                         logger.debug("WebSocket send failed on %s", stream_key)
                         return

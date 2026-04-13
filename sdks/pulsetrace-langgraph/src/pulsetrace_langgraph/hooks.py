@@ -19,8 +19,9 @@ class LangGraphTracer:
 
     Usage:
         from pulsetrace_langgraph import LangGraphTracer
-        from pulsetrace_core.exporter import OTLPHTTPExporter
-        tracer = LangGraphTracer(exporter=OTLPHTTPExporter())
+        from pulsetrace_core.exporter import BatchExporter, OTLPHTTPExporter
+
+        tracer = LangGraphTracer(exporter=BatchExporter(OTLPHTTPExporter()))
     """
 
     def __init__(
@@ -82,6 +83,35 @@ class LangGraphTracer:
     def on_tool_call(self, ctx: TraceContext, span: Span) -> None:
         """Called for tool invocations within a node."""
         span.framework = "langgraph"
+        self._exporter.export(span)
+
+    def on_state_update(
+        self,
+        ctx: TraceContext,
+        agent: AgentNode,
+        *,
+        summary: str | None = None,
+        state_keys: list[str] | None = None,
+    ) -> None:
+        """Emit a ``state_update`` span when graph state changes (optional hook)."""
+        span = Span(
+            span_id=uuid.uuid4(),
+            trace_id=ctx.trace_id,
+            parent_span_id=ctx.span_id,
+            session_id=ctx.session_id,
+            agent_id=agent.agent_id,
+            agent_name=agent.agent_name,
+            agent_role=agent.agent_role,
+            framework="langgraph",
+            operation_type="state_update",
+            start_time=datetime.now(tz=UTC),
+            end_time=datetime.now(tz=UTC),
+            duration_ms=0.0,
+            otel_attributes={
+                "pt.state.summary": summary or "",
+                "pt.state.keys": ",".join(state_keys or []),
+            },
+        )
         self._exporter.export(span)
 
     def on_agent_end(

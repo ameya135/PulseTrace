@@ -3,15 +3,21 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 from collections import defaultdict
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from analyzer.algorithms.bfs import find_cascade_root
 from analyzer.algorithms.dfs import detect_cycles
 from analyzer.algorithms.fsm import SessionFSM, SessionState
 from analyzer.algorithms.sha256 import compute_state_hash, detect_stall
-from analyzer.otlp_parse import normalize_trace_key, parse_otlp_span_to_row
+from analyzer.otlp_parse import (
+    normalize_trace_key,
+    parse_otlp_span_to_row,
+    synthetic_session_id_from_trace,
+)
 
 if TYPE_CHECKING:
     from analyzer.storage import GraphStorage
@@ -27,13 +33,21 @@ class GraphBuilder:
     storage is set.
     """
 
-    def __init__(self, storage: GraphStorage | None = None) -> None:
+    def __init__(
+        self,
+        storage: GraphStorage | None = None,
+        redis_client: Any = None,
+    ) -> None:
         self._storage = storage
+        self._redis = redis_client
         self._lock = asyncio.Lock()
+        self._cycle_alerted: set[str] = set()
         # session_id -> list of (src, dst) edges
         self._edges: dict[str, list[tuple[str, str]]] = defaultdict(list)
-        # trace_key (str(UUID)) -> handoff edges for this trace
+        # trace_key (str(UUID)) -> topology edges for this trace
         self._edges_by_trace: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        # trace_key (str(UUID)) -> interaction edges with explicit edge type
+        self._edge_records_by_trace: dict[str, list[tuple[str, str, str]]] = defaultdict(list)
         # session_id -> SessionFSM
         self._fsms: dict[str, SessionFSM] = defaultdict(SessionFSM)
         # agent_id -> list of recent state hashes
@@ -84,7 +98,22 @@ class GraphBuilder:
         trace_key = normalize_trace_key(trace_id_raw)
         status = "error" if self._otlp_status_error(span) else "ok"
 
+        if not session_id and trace_key:
+            try:
+                sid_u = UUID(trace_key)
+                session_id = str(synthetic_session_id_from_trace(sid_u))
+            except ValueError:
+                pass
+        if not agent_id:
+            name = str(span.get("name", ""))
+            agent_id = name.rsplit(".", 1)[0] if "." in name else (name or "unknown")
+
         if not session_id or not agent_id:
+            logger.warning(
+                "Skipping span: missing session_id or agent_id after fallback trace=%s span=%s",
+                trace_id_raw,
+                span.get("spanId"),
+            )
             return
 
         # Track state hashes for stall detection
@@ -102,6 +131,24 @@ class GraphBuilder:
         if detect_stall(self._state_hashes[agent_id]):
             logger.warning("Stall detected for agent %s in session %s", agent_id, session_id)
             fsm.on_stall_detected()
+
+        if self._redis and session_id:
+            try:
+                await self._redis.zadd(
+                    f"pt:session:{session_id}:hashes",
+                    {state_hash: time.time()},
+                )
+                await self._redis.zremrangebyrank(f"pt:session:{session_id}:hashes", 0, -1001)
+                await self._redis.hset(
+                    f"pt:session:{session_id}:stats",
+                    mapping={
+                        "last_agent_id": agent_id,
+                        "last_hash": state_hash,
+                        "updated_ts": str(time.time()),
+                    },
+                )
+            except Exception:
+                logger.debug("Redis session state update failed", exc_info=True)
 
         # Track errors for cascade detection
         if status == "error":
@@ -128,6 +175,8 @@ class GraphBuilder:
         st = span.get("status")
         if isinstance(st, dict):
             return int(st.get("code", 1)) == 2
+        if isinstance(st, int):
+            return st == 2
         return False
 
     async def _persist_workflow_for_span(self, trace_key: str, row: dict[str, Any]) -> None:
@@ -211,12 +260,21 @@ class GraphBuilder:
             )
 
         edge_list = self._edges_by_trace[trace_key]
-        ec: dict[tuple[str, str], int] = defaultdict(int)
-        for a, b in edge_list:
-            ec[(a, b)] += 1
-        edges_json = [
-            {"from_agent": a, "to_agent": b, "handoff_count": c} for (a, b), c in ec.items()
-        ]
+        edge_records = self._edge_records_by_trace[trace_key]
+        ec: dict[tuple[str, str, str], int] = defaultdict(int)
+        for a, b, edge_type in edge_records:
+            ec[(a, b, edge_type)] += 1
+        edges_json = []
+        for (a, b, edge_type), count in ec.items():
+            edge_row: dict[str, Any] = {
+                "from_agent": a,
+                "to_agent": b,
+                "edge_type": edge_type,
+                "traversal_count": count,
+            }
+            if edge_type == "handoff":
+                edge_row["handoff_count"] = count
+            edges_json.append(edge_row)
 
         cycles = detect_cycles(edge_list) if edge_list else []
         has_cycle = bool(cycles)
@@ -230,6 +288,59 @@ class GraphBuilder:
             has_cycle=has_cycle,
             cycle_paths=cycle_paths,
         )
+
+        graph_payload: dict[str, Any] = {
+            "nodes": nodes,
+            "edges": edges_json,
+            "has_cycle": has_cycle,
+            "cycle_paths": cycle_paths,
+        }
+        if self._redis:
+            try:
+                await self._redis.set(
+                    f"pt:graph:{sid}",
+                    json.dumps(graph_payload),
+                    ex=86400,
+                )
+            except Exception:
+                logger.debug("Redis graph key publish failed", exc_info=True)
+
+        if has_cycle and trace_key not in self._cycle_alerted:
+            self._cycle_alerted.add(trace_key)
+            msg = f"Directed cycle in agent graph ({len(cycle_paths)} path(s))"
+            alert_body: dict[str, Any] = {
+                "alert_id": str(uuid4()),
+                "session_id": str(sid),
+                "trace_id": str(trace_uuid),
+                "alert_type": "loop_detected",
+                "severity": "critical",
+                "message": msg,
+                "timestamp": datetime.now(tz=UTC).isoformat(),
+                "resolved": False,
+                "llm_free": True,
+            }
+            try:
+                if self._storage:
+                    aid = await self._storage.insert_operational_alert(  # type: ignore[assignment]
+                        session_id=sid,
+                        trace_id=trace_uuid,
+                        alert_type="loop_detected",
+                        severity="critical",
+                        message=msg,
+                        source="analyzer",
+                        payload={"cycle_paths": cycle_paths},
+                        llm_free=True,
+                    )
+                    alert_body["alert_id"] = str(aid)
+                if self._redis:
+                    await self._redis.xadd(
+                        "pt:stream:alerts",
+                        {"data": json.dumps(alert_body)},
+                        maxlen=100_000,
+                        approximate=True,
+                    )
+            except Exception:
+                logger.warning("Failed to emit loop operational alert", exc_info=True)
 
     async def process_event(self, data: dict[str, str]) -> None:
         """Process a lifecycle event from pt:stream:events."""
@@ -248,10 +359,14 @@ class GraphBuilder:
         target_agent_id = event.get("target_agent_id")
         trace_key = normalize_trace_key(event.get("trace_id"))
 
-        if event_type == "handoff" and target_agent_id:
+        if event_type in {"handoff", "subagent_invocation"} and target_agent_id:
+            edge_type = "handoff" if event_type == "handoff" else "tool_call"
             self._edges[session_id].append((agent_id, str(target_agent_id)))
             if trace_key:
                 self._edges_by_trace[trace_key].append((agent_id, str(target_agent_id)))
+                self._edge_records_by_trace[trace_key].append(
+                    (agent_id, str(target_agent_id), edge_type)
+                )
             cycles = detect_cycles(self._edges[session_id])
             if cycles:
                 logger.warning("Loop detected in session %s: %s", session_id, cycles)

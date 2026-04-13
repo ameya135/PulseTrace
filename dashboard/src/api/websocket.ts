@@ -11,8 +11,13 @@ export class PulseTraceWS {
   private stopped = false;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
-  connect(path: string, onMessage: WsMessageHandler): void {
-    this.url = `${WS_BASE}${path}`;
+  connect(path: string, onMessage: WsMessageHandler, apiKey?: string): void {
+    let fullPath = path;
+    if (apiKey) {
+      const sep = path.includes("?") ? "&" : "?";
+      fullPath = `${path}${sep}api_key=${encodeURIComponent(apiKey)}`;
+    }
+    this.url = `${WS_BASE}${fullPath}`;
     this.handler = onMessage;
     this.stopped = false;
     this.backoffMs = 1000;

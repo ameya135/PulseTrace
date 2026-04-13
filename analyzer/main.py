@@ -45,7 +45,7 @@ async def consume_events(
 async def main() -> None:
     storage = GraphStorage()
     r = redis.from_url(REDIS_URL, decode_responses=True)
-    gb = GraphBuilder(storage=storage)
+    gb = GraphBuilder(storage=storage, redis_client=r)
     logger.info(
         "Analyzer started — consuming pt:stream:spans and pt:stream:events; "
         "persisting to TimescaleDB"

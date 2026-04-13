@@ -48,11 +48,12 @@ def load_tier3_models() -> None:
     _nli_loader.load()
     _minicheck_loader.load()
 
-    logger.info(f"Tier 3 models loaded: {[m for m in [_nli_loader, _minicheck_loader] if m is_loaded]}")
+    loaded = [m for m in (_nli_loader, _minicheck_loader) if m is not None and m.is_loaded()]
+    logger.info("Tier 3 models loaded: %s", loaded)
 
 
 @with_graceful_degradation(fallback_value=None)
-def _load_nli_pipeline(model_name: str, device: int) -> Any:
+def _load_nli_pipeline(model_name: str, device: int) -> object:
     """Load NLI pipeline with error handling."""
     from transformers import pipeline
 
@@ -65,7 +66,7 @@ def _load_nli_pipeline(model_name: str, device: int) -> Any:
 
 
 @with_graceful_degradation(fallback_value=None)
-def _load_minicheck_pipeline(model_name: str, device: int) -> Any:
+def _load_minicheck_pipeline(model_name: str, device: int) -> object:
     """Load MiniCheck pipeline with error handling."""
     from transformers import pipeline
 
@@ -76,7 +77,7 @@ def _load_minicheck_pipeline(model_name: str, device: int) -> Any:
     )
 
 
-def get_pipeline(name: str) -> Any:
+def get_pipeline(name: str) -> object:
     """
     Get a Tier 3 pipeline by name.
 
@@ -93,12 +94,11 @@ def get_pipeline(name: str) -> Any:
         if _nli_loader is None:
             raise RuntimeError("NLI loader not initialized. Call load_tier3_models() first.")
         return _nli_loader.get()
-    elif name == "minicheck":
+    if name == "minicheck":
         if _minicheck_loader is None:
             raise RuntimeError("MiniCheck loader not initialized. Call load_tier3_models() first.")
         return _minicheck_loader.get()
-    else:
-        raise ValueError(f"Unknown pipeline name: {name}. Use 'nli' or 'minicheck'.")
+    raise ValueError(f"Unknown pipeline name: {name}. Use 'nli' or 'minicheck'.")
 
 
 def unload_tier3_models() -> None:

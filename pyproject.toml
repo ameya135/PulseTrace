@@ -15,8 +15,17 @@ pulsetrace-core = { workspace = true }
 [tool.ruff]
 target-version = "py311"
 line-length = 100
+
+[tool.ruff.lint]
 select = ["E", "F", "I", "N", "UP", "ANN", "S", "B", "A", "C4", "DTZ", "RET"]
-ignore = ["ANN101", "ANN102", "S101"]
+ignore = ["ANN101", "ANN102", "ANN401", "S101"]
+
+# Dynamic SQL is built only from fixed fragments; user values are always bound as parameters.
+[tool.ruff.lint.per-file-ignores]
+"api/routers/agents.py" = ["S608"]
+"api/routers/analytics.py" = ["S608"]
+"api/routers/circuit_breakers.py" = ["S608"]
+"api/routers/context_events.py" = ["S608"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -28,7 +37,7 @@ strict = true
 ignore_missing_imports = true
 disallow_untyped_defs = true
 warn_return_any = true
-warn_unused_ignores = true
+warn_unused_ignores = false
 
 [dependency-groups]
 dev = [

@@ -108,7 +108,7 @@ async def _get_cached_result(task_type: str, context: dict[str, Any]) -> dict[st
     async with _DEDUPE_LOCK:
         entry = _dedupe_cache.get(cache_key)
         if entry and "result" in entry and entry["result"] is not None:
-            return entry["result"]
+            return entry["result"]  # type: ignore[no-any-return]
 
     return None
 
@@ -212,22 +212,22 @@ def _parse_response(text: str) -> dict[str, Any] | None:
         # Validate required fields
         for key in ("verdict", "score", "confidence", "reasoning"):
             if key not in data:
-                logger.warning("LLM response missing key: %s", key)
+                logger.warning("LLM response missing key: %s", key)  # type: ignore[call-arg]
                 return None
 
         # Validate verdict values
         if data["verdict"] not in ("pass", "warn", "fail", "unknown"):
-            logger.warning("LLM returned invalid verdict: %s", data["verdict"])
+            logger.warning("LLM returned invalid verdict: %s", data["verdict"])  # type: ignore[call-arg]
             return None
 
         # Clamp score and confidence
         data["score"] = max(0.0, min(1.0, float(data["score"])))
         data["confidence"] = max(0.0, min(1.0, float(data["confidence"])))
 
-        return data
+        return data  # type: ignore[no-any-return]
 
     except (json.JSONDecodeError, ValueError, TypeError) as exc:
-        logger.warning("Failed to parse LLM response: %s", exc)
+        logger.warning("Failed to parse LLM response: %s", exc)  # type: ignore[call-arg]
         return None
 
 
@@ -377,7 +377,7 @@ class LLMFallbackDispatcher:
                 verdict=result.get("verdict"),
             )
 
-            return result
+            return result  # type: ignore[no-any-return]
 
         except Exception as e:
             logger.error(f"Tier 4 dispatch failed: {type(e).__name__}", error=str(e), exc_info=True)

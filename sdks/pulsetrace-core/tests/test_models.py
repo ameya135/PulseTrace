@@ -75,6 +75,25 @@ class TestSpan:
         assert restored.span_id == span.span_id
         assert restored.cost_usd == span.cost_usd
 
+    def test_subagent_invocation_operation_type_is_valid(self) -> None:
+        span = Span(
+            span_id=uuid4(),
+            trace_id=uuid4(),
+            session_id=uuid4(),
+            agent_id="supervisor",
+            agent_name="Supervisor",
+            framework="langgraph",
+            operation_type="subagent_invocation",
+            start_time=now(),
+            otel_attributes={
+                "pt.tool.is_agent": True,
+                "pt.subagent.id": "research_lead",
+                "pt.subagent.framework": "langgraph",
+            },
+        )
+        assert span.operation_type == "subagent_invocation"
+        assert span.otel_attributes["pt.subagent.id"] == "research_lead"
+
     def test_negative_duration_rejected(self) -> None:
         with pytest.raises(ValidationError):
             Span(

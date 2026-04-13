@@ -24,13 +24,19 @@ export function LoopAlerts({ sessionId }: Props) {
   });
 
   useEffect(() => {
-    const ws = getWS("/ws/alerts");
-    ws.connect("/ws/alerts", (raw) => {
-      const alert = raw as Alert;
-      if (!sessionId || alert.session_id === sessionId) {
-        setLiveAlerts((prev) => [alert, ...prev].slice(0, 200));
-      }
-    });
+    const path = "/api/v1/ws/alerts";
+    const ws = getWS(path);
+    const apiKey = import.meta.env.VITE_PULSETRACE_API_KEY ?? "";
+    ws.connect(
+      path,
+      (raw) => {
+        const alert = raw as Alert;
+        if (!sessionId || alert.session_id === sessionId) {
+          setLiveAlerts((prev) => [alert, ...prev].slice(0, 200));
+        }
+      },
+      apiKey || undefined,
+    );
     return () => ws.disconnect();
   }, [sessionId]);
 

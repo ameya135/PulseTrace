@@ -107,8 +107,8 @@ class ClickHouseAdapter:
                 parent_span_id Nullable(UUID),
                 session_id UUID,
                 agent_id LowCardinality(String),
-                agent_name String,
-                agent_role Nullable(String),
+                agent_name String CODEC(ZSTD(1)),
+                agent_role Nullable(String) CODEC(ZSTD(1)),
                 framework LowCardinality(String),
                 operation_type LowCardinality(String),
                 start_time DateTime64(6),
@@ -116,15 +116,15 @@ class ClickHouseAdapter:
                 duration_ms Nullable(Float64),
                 input_tokens Nullable(Int32),
                 output_tokens Nullable(Int32),
-                model Nullable(String),
+                model Nullable(String) CODEC(ZSTD(1)),
                 cost_usd Nullable(Float64),
-                input_payload String,
-                output_payload String,
+                input_payload String CODEC(ZSTD(1)),
+                output_payload String CODEC(ZSTD(1)),
                 status LowCardinality(String),
-                error_message Nullable(String),
-                otel_attributes String
+                error_message Nullable(String) CODEC(ZSTD(1)),
+                otel_attributes String CODEC(ZSTD(1))
             ) ENGINE = MergeTree()
-            ORDER BY (start_time, trace_id, span_id)
+            ORDER BY (trace_id, start_time, span_id)
             """
         )
         client.command(
@@ -138,13 +138,13 @@ class ClickHouseAdapter:
                 score Float64,
                 confidence Float64,
                 verdict LowCardinality(String),
-                details String,
-                model_used Nullable(String),
+                details String CODEC(ZSTD(1)),
+                model_used Nullable(String) CODEC(ZSTD(1)),
                 latency_ms Float64,
                 timestamp DateTime64(6),
                 llm_call_made UInt8
             ) ENGINE = MergeTree()
-            ORDER BY (timestamp, trace_id, result_id)
+            ORDER BY (trace_id, timestamp, result_id)
             """
         )
         self._schema_ensured = True
@@ -186,6 +186,23 @@ class ClickHouseAdapter:
             SELECT * FROM spans
             WHERE trace_id = {tid:UUID}
             ORDER BY start_time
+            LIMIT {lim:UInt32}
+            """,
+            parameters={"tid": trace_id, "lim": int(limit)},
+        )
+        return [dict(zip(result.column_names, row, strict=False)) for row in result.result_rows]
+
+    def query_evaluations(self, trace_id: str, limit: int = 2000) -> list[dict[str, Any]]:
+        """Read evaluation_results for a trace."""
+        if not self.is_configured():
+            return []
+        self.ensure_schema()
+        client = self._get_client()
+        result = client.query(
+            """
+            SELECT * FROM evaluation_results
+            WHERE trace_id = {tid:UUID}
+            ORDER BY timestamp
             LIMIT {lim:UInt32}
             """,
             parameters={"tid": trace_id, "lim": int(limit)},

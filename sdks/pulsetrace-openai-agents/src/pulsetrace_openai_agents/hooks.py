@@ -56,13 +56,24 @@ class OpenAIAgentsTracer:
         """
         event = str(msg.get("event", "message_send"))
         _op_map: dict[
-            str, Literal["message_send", "message_receive", "handoff", "tool_call", "state_update"]
+            str,
+            Literal[
+                "message_send",
+                "message_receive",
+                "handoff",
+                "tool_call",
+                "subagent_invocation",
+                "state_update",
+                "decision",
+            ],
         ] = {
             "message_send": "message_send",
             "message_receive": "message_receive",
             "handoff": "handoff",
             "tool_call": "tool_call",
+            "subagent_invocation": "subagent_invocation",
             "state_update": "state_update",
+            "decision": "decision",
         }
         op = _op_map.get(event, "message_send")
         span = Span(

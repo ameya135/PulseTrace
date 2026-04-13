@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Callable, Mapping, Sequence
+from contextvars import ContextVar, Token
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 from uuid import UUID
@@ -16,6 +17,14 @@ from pulsetrace_core.models import AgentNode, Span
 from pulsetrace_langgraph import LangGraphTracer
 
 F = TypeVar("F", bound=Callable[..., Any])
+_ACTIVE_PARENT_CTX: ContextVar[TraceContext | None] = ContextVar(
+    "pulsetrace_active_parent_ctx",
+    default=None,
+)
+
+
+def _resolve_parent_ctx(default_ctx: TraceContext) -> TraceContext:
+    return _ACTIVE_PARENT_CTX.get() or default_ctx
 
 
 def wrap_tool_function(
@@ -37,7 +46,8 @@ def wrap_tool_function(
 
     @functools.wraps(fn)
     def inner(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
-        tctx = workflow_ctx.child()
+        parent_ctx = _resolve_parent_ctx(workflow_ctx)
+        tctx = parent_ctx.child()
         start = datetime.now(tz=UTC)
         status: str = "ok"
         err: str | None = None
@@ -53,7 +63,7 @@ def wrap_tool_function(
             span = Span(
                 span_id=tctx.span_id,
                 trace_id=tctx.trace_id,
-                parent_span_id=workflow_ctx.span_id,
+                parent_span_id=parent_ctx.span_id,
                 session_id=tctx.session_id,
                 agent_id=agent_id,
                 agent_name=agent_name,
@@ -66,8 +76,79 @@ def wrap_tool_function(
                 status=status if status == "ok" else "error",
                 error_message=err,
                 otel_attributes={
+                    "pt.operation.type": "tool_call",
                     "pt.tool.name": name,
                     "pt.tool.args_repr": repr((args, kwargs))[:2000],
+                },
+            )
+            tracer.on_tool_call(tctx, span)
+
+    return inner  # type: ignore[return-value]
+
+
+def wrap_agent_as_tool(
+    fn: F,
+    tracer: LangGraphTracer,
+    workflow_ctx: TraceContext,
+    *,
+    caller_agent_id: str,
+    caller_agent_name: str,
+    subagent_id: str,
+    subagent_name: str,
+    subagent_framework: str = "langgraph",
+    tool_name: str | None = None,
+) -> F:
+    """
+    Wrap an agent/subgraph callable used as a tool.
+
+    Emits a ``subagent_invocation`` span on the caller and makes that span the
+    active parent context so nested agent spans hang beneath it.
+    """
+
+    name = tool_name or subagent_name
+
+    @functools.wraps(fn)
+    def inner(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        parent_ctx = _resolve_parent_ctx(workflow_ctx)
+        tctx = parent_ctx.child()
+        start = datetime.now(tz=UTC)
+        status: str = "ok"
+        err: str | None = None
+        token = _ACTIVE_PARENT_CTX.set(tctx)
+        try:
+            return fn(*args, **kwargs)
+        except Exception as e:  # noqa: BLE001
+            status = "error"
+            err = str(e)
+            raise
+        finally:
+            _ACTIVE_PARENT_CTX.reset(token)
+            end = datetime.now(tz=UTC)
+            duration_ms = (end - start).total_seconds() * 1000.0
+            span = Span(
+                span_id=tctx.span_id,
+                trace_id=tctx.trace_id,
+                parent_span_id=parent_ctx.span_id,
+                session_id=tctx.session_id,
+                agent_id=caller_agent_id,
+                agent_name=caller_agent_name,
+                agent_role="tool",
+                framework="langgraph",
+                operation_type="subagent_invocation",
+                start_time=start,
+                end_time=end,
+                duration_ms=duration_ms,
+                status=status if status == "ok" else "error",
+                error_message=err,
+                otel_attributes={
+                    "pt.operation.type": "subagent_invocation",
+                    "pt.tool.name": name,
+                    "pt.tool.args_repr": repr((args, kwargs))[:2000],
+                    "pt.tool.is_agent": True,
+                    "pt.subagent.id": subagent_id,
+                    "pt.subagent.name": subagent_name,
+                    "pt.subagent.framework": subagent_framework,
+                    "pt.handoff.target": subagent_id,
                 },
             )
             tracer.on_tool_call(tctx, span)
@@ -166,6 +247,7 @@ class PulseTraceLangGraphAgentCallbackHandler(BaseCallbackHandler):
         self._workflow_ctx = workflow_ctx
         self._graph_agent_ids = graph_agent_ids
         self._run_to_agent: dict[str, AgentNode] = {}
+        self._run_tokens: dict[str, Token[TraceContext | None]] = {}
 
     def on_chain_start(
         self,
@@ -183,7 +265,8 @@ class PulseTraceLangGraphAgentCallbackHandler(BaseCallbackHandler):
             return
         if self._graph_agent_ids is not None and name not in self._graph_agent_ids:
             return
-        ctx = self._workflow_ctx.child()
+        base_ctx = _resolve_parent_ctx(self._workflow_ctx)
+        ctx = base_ctx.child()
         agent = AgentNode(
             agent_id=name,
             agent_name=name,
@@ -192,6 +275,7 @@ class PulseTraceLangGraphAgentCallbackHandler(BaseCallbackHandler):
         )
         key = str(run_id)
         self._run_to_agent[key] = agent
+        self._run_tokens[key] = _ACTIVE_PARENT_CTX.set(ctx)
         self._tracer.on_agent_start(ctx, agent, span_key=key)
 
     def on_chain_end(
@@ -204,9 +288,14 @@ class PulseTraceLangGraphAgentCallbackHandler(BaseCallbackHandler):
     ) -> None:
         key = str(run_id)
         agent = self._run_to_agent.pop(key, None)
+        token = self._run_tokens.pop(key, None)
         if agent is None:
+            if token is not None:
+                _ACTIVE_PARENT_CTX.reset(token)
             return
         self._tracer.on_agent_end(self._workflow_ctx, agent, span_key=key)
+        if token is not None:
+            _ACTIVE_PARENT_CTX.reset(token)
 
     def on_chain_error(
         self,
@@ -218,9 +307,14 @@ class PulseTraceLangGraphAgentCallbackHandler(BaseCallbackHandler):
     ) -> None:
         key = str(run_id)
         agent = self._run_to_agent.pop(key, None)
+        token = self._run_tokens.pop(key, None)
         if agent is None:
+            if token is not None:
+                _ACTIVE_PARENT_CTX.reset(token)
             return
         self._tracer.on_agent_end(self._workflow_ctx, agent, span_key=key, error=error)
+        if token is not None:
+            _ACTIVE_PARENT_CTX.reset(token)
 
 
 def build_langgraph_agent_callback_handler(

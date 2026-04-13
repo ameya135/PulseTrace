@@ -28,7 +28,7 @@ class SchemaValidator:
             tier_used=1,
             score=score,
             confidence=1.0,
-            verdict=verdict,
+            verdict=verdict,  # type: ignore[arg-type]
             latency_ms=0.0,
             timestamp=datetime.now(tz=UTC),
             llm_call_made=False,

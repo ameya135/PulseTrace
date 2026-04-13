@@ -40,10 +40,10 @@ class MCPServerTracer:
     Usage::
 
         from pulsetrace_mcp_server import MCPServerTracer
-        from pulsetrace_core.exporter import OTLPHTTPExporter
+        from pulsetrace_core.exporter import BatchExporter, OTLPHTTPExporter
 
         tracer = MCPServerTracer(
-            exporter=OTLPHTTPExporter(),
+            exporter=BatchExporter(OTLPHTTPExporter()),
             server_name="my-mcp-server",
         )
 

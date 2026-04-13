@@ -18,7 +18,7 @@ router = APIRouter(
 )
 
 
-@router.get("/context-events")
+@router.get("/context-events")  # type: ignore[misc]
 async def list_context_events(
     span_id: UUID | None = None,
     session_id: UUID | None = None,
@@ -64,7 +64,7 @@ async def list_context_events(
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
 
-@router.get("/context-events/memory-map/{session_id}")
+@router.get("/context-events/memory-map/{session_id}")  # type: ignore[misc]
 async def memory_map(
     session_id: UUID,
     db: AsyncSession = Depends(get_db),  # noqa: B008

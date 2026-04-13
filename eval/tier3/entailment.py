@@ -125,7 +125,7 @@ class EntailmentEvaluator:
             if "score" in raw and "label" in raw:
                 return [raw]
             # Check for keys with scores
-            return [{"label": k, "score": v} for k, v in raw.items() if isinstance(v, (int, float))]
+            return [{"label": k, "score": v} for k, v in raw.items() if isinstance(v, int | float)]
 
         # List of results
         if isinstance(raw, list):
@@ -139,7 +139,7 @@ class EntailmentEvaluator:
             return []
 
         # Single value
-        if isinstance(raw, (int, float)):
+        if isinstance(raw, int | float):
             return [{"label": "result", "score": float(raw)}]
 
         logger.warning(f"Unexpected NLI output format: {type(raw)}")
@@ -189,7 +189,7 @@ class EntailmentEvaluator:
             tier_used=3,
             score=score,
             confidence=confidence,
-            verdict=verdict,
+            verdict=verdict,  # type: ignore[arg-type]
             details={
                 "label": label,
                 "premise_length": len(premise),

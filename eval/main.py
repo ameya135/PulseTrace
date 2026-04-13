@@ -7,6 +7,9 @@ import os
 
 import redis.asyncio as redis
 
+from eval.alert_utils import persist_evaluation_alert
+from eval.circuit_breaker_engine import CircuitBreakerEngine
+from eval.db_session import AsyncSessionLocal
 from eval.pipeline import EvalPipeline
 from eval.span_bridge import attach_payloads_from_data_field, span_from_stream_dict
 
@@ -17,7 +20,11 @@ REDIS_URL = os.getenv("PULSETRACE_REDIS_URL", "redis://redis:6379/0")
 EVAL_RESULTS_STREAM = os.getenv("PULSETRACE_EVAL_RESULTS_STREAM", "pt:stream:eval_results")
 
 
-async def consume_spans(r: redis.Redis, pipeline: EvalPipeline) -> None:  # type: ignore[type-arg]
+async def consume_spans(
+    r: redis.Redis,  # type: ignore[type-arg]
+    pipeline: EvalPipeline,
+    breaker: CircuitBreakerEngine,
+) -> None:
     last_id = "$"
     while True:
         try:
@@ -39,6 +46,7 @@ async def consume_spans(r: redis.Redis, pipeline: EvalPipeline) -> None:  # type
                     attach_payloads_from_data_field(span, raw_str)
                     eval_results = await pipeline.evaluate(span)
                     for er in eval_results:
+                        await persist_evaluation_alert(r, span, er)
                         payload = er.model_dump(mode="json")
                         await r.xadd(
                             EVAL_RESULTS_STREAM,
@@ -46,6 +54,11 @@ async def consume_spans(r: redis.Redis, pipeline: EvalPipeline) -> None:  # type
                             maxlen=100_000,
                             approximate=True,
                         )
+                        er_dict = dict(payload)
+                        er_dict["agent_id"] = span.agent_id
+                        er_dict["session_id"] = str(span.session_id)
+                        er_dict["trace_id"] = str(span.trace_id)
+                        await breaker.evaluate_eval_result(er_dict)
                 except Exception:
                     logger.exception("Failed to process span from stream")
 
@@ -53,8 +66,12 @@ async def consume_spans(r: redis.Redis, pipeline: EvalPipeline) -> None:  # type
 async def main() -> None:
     r = redis.from_url(REDIS_URL, decode_responses=True)
     pipeline = EvalPipeline()
-    logger.info("Eval engine started — consuming pt:stream:spans → %s", EVAL_RESULTS_STREAM)
-    await consume_spans(r, pipeline)
+    breaker = CircuitBreakerEngine(redis_client=r, db_session_factory=AsyncSessionLocal)
+    logger.info(
+        "Eval engine started — consuming pt:stream:spans → %s (circuit breaker + alerts)",
+        EVAL_RESULTS_STREAM,
+    )
+    await consume_spans(r, pipeline, breaker)
 
 
 if __name__ == "__main__":
