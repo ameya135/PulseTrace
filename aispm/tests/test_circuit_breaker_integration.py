@@ -89,5 +89,5 @@ class TestRiskScorerAndPolicyCombined:
 
         score = scorer.compute(_high_risk_profile())
         decision = engine.evaluate("dangerous-agent", score)
-        # Score ~773 exceeds 400 (warn) but not 900 (halt) — should trigger warn
-        assert decision.action in ("warn", "halt")
+        # Score ~773 exceeds 400 (warn) but not 900 (halt) — first-match policy returns warn
+        assert decision.action == "warn"
