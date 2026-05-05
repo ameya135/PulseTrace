@@ -1,5 +1,11 @@
 # Features (agent-assisted)
 
+## 2026-04-15
+
+- **Comprehensive codebase documentation:** Full `docs/codebase-explained/` folder with 11 prose-heavy documents totaling ~15,000 words covering: project overview and differentiators, tech stack with rationale for every choice, system architecture with diagrams, 13 features explained from user perspective, 5 traced data flows (span ingestion, loop detection, tiered evaluation, MCP tracing, dual-write migration), 12 design patterns with trade-offs, 8 module deep dives, cross-cutting concerns, infrastructure/deployment guide, development guide, and a comprehensive glossary. Includes suggested reading orders for different audiences.
+
+- **Codebase Explainer skill:** Personal Cursor skill (`~/.cursor/skills/codebase-explainer/`) that produces deep, prose-heavy documentation of any codebase. Generates a `docs/codebase-explained/` folder with files covering: project overview, tech stack, architecture, features, data flows, design patterns, per-module deep dives, cross-cutting concerns, infrastructure, and development guide. Adapts output to audience (onboarding dev, architect, general). Emphasizes narrative over code with file citations, text-based diagrams, and cross-linked documents. Includes `reference.md` with reusable section templates.
+
 ## 2026-04-13
 
 - **Lint / pre-commit hygiene:** Repository changes to satisfy **Ruff** (import layout, `Annotated` FastAPI query params, `ANN401`/`B008`/`E501`/`UP045`, targeted **`S608`** policy via per-file ignore for vetted dynamic SQL) and **mypy** (invalid f-string in Tier 3 model loader). No new product features.
