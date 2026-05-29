@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.auth import (
+    add_to_blacklist,
     create_access_token,
     get_current_user,
     hash_password,
@@ -25,6 +26,7 @@ from api.models.billing import (
 from api.pricing_tiers import PRICING_TIERS
 from api.stripe_client import stripe_client
 from api.usage import get_daily_usage, get_usage_summary
+from api.utils.database import with_transaction
 
 logger = logging.getLogger(__name__)
 
@@ -41,53 +43,52 @@ async def register(
     body: RegisterRequest,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
-    existing = await db.execute(
-        text("SELECT user_id FROM users WHERE email = :email"),
-        {"email": body.email},
-    )
-    if existing.scalar() is not None:
-        raise HTTPException(status_code=409, detail="Email already registered")
-
     user_id = str(uuid4())
     password_hash = hash_password(body.password)
-
-    await db.execute(
-        text("""
-            INSERT INTO users (user_id, email, password_hash, display_name)
-            VALUES (:user_id, :email, :password_hash, :display_name)
-        """),
-        {
-            "user_id": user_id,
-            "email": body.email,
-            "password_hash": password_hash,
-            "display_name": body.display_name,
-        },
-    )
-
     workspace_id = str(uuid4())
-    slug = _slug_from_email(body.email)
+    slug = _slug_from_email(str(body.email))
+    workspace_name = f"{body.display_name or body.email}'s Workspace"
 
-    await db.execute(
-        text("""
-            INSERT INTO workspaces (workspace_id, name, slug, plan)
-            VALUES (:workspace_id, :name, :slug, 'free')
-        """),
-        {
-            "workspace_id": workspace_id,
-            "name": f"{body.display_name or body.email}'s Workspace",
-            "slug": slug,
-        },
-    )
+    async with with_transaction(db):
+        existing = await db.execute(
+            text("SELECT user_id FROM users WHERE email = :email"),
+            {"email": str(body.email)},
+        )
+        if existing.scalar() is not None:
+            raise HTTPException(status_code=409, detail="Email already registered")
 
-    await db.execute(
-        text("""
-            INSERT INTO workspace_members (workspace_id, user_id, role)
-            VALUES (:workspace_id, :user_id, 'owner')
-        """),
-        {"workspace_id": workspace_id, "user_id": user_id},
-    )
+        await db.execute(
+            text("""
+                INSERT INTO users (user_id, email, password_hash, display_name)
+                VALUES (:user_id, :email, :password_hash, :display_name)
+            """),
+            {
+                "user_id": user_id,
+                "email": str(body.email),
+                "password_hash": password_hash,
+                "display_name": body.display_name,
+            },
+        )
 
-    await db.commit()
+        await db.execute(
+            text("""
+                INSERT INTO workspaces (workspace_id, name, slug, plan)
+                VALUES (:workspace_id, :name, :slug, 'free')
+            """),
+            {
+                "workspace_id": workspace_id,
+                "name": workspace_name,
+                "slug": slug,
+            },
+        )
+
+        await db.execute(
+            text("""
+                INSERT INTO workspace_members (workspace_id, user_id, role)
+                VALUES (:workspace_id, :user_id, 'owner')
+            """),
+            {"workspace_id": workspace_id, "user_id": user_id},
+        )
 
     token = create_access_token(user_id, workspace_id, "owner")
 
@@ -96,12 +97,12 @@ async def register(
         "token_type": "bearer",
         "user": {
             "user_id": user_id,
-            "email": body.email,
+            "email": str(body.email),
             "display_name": body.display_name,
         },
         "workspace": {
             "workspace_id": workspace_id,
-            "name": f"{body.display_name or body.email}'s Workspace",
+            "name": workspace_name,
             "slug": slug,
             "plan": "free",
         },
@@ -155,6 +156,15 @@ async def login(
     }
 
 
+@router.post("/auth/logout")  # type: ignore[misc]
+async def logout(request: Request) -> dict[str, bool]:
+    auth_header = request.headers.get("Authorization", "")
+    if not auth_header.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Bearer token required")
+    await add_to_blacklist(auth_header[7:])
+    return {"revoked": True}
+
+
 @router.get("/workspace")  # type: ignore[misc]
 async def get_workspace(
     current_user: dict[str, Any] = Depends(get_current_user),  # noqa: B008
@@ -183,11 +193,15 @@ async def update_workspace(
     if not name:
         raise HTTPException(status_code=400, detail="name is required")
 
-    await db.execute(
-        text("UPDATE workspaces SET name = :name, updated_at = NOW() WHERE workspace_id = :wid"),
-        {"name": name, "wid": current_user["workspace_id"]},
-    )
-    await db.commit()
+    async with with_transaction(db):
+        await db.execute(
+            text(
+                "UPDATE workspaces "
+                "SET name = :name, updated_at = NOW() "
+                "WHERE workspace_id = :wid"
+            ),
+            {"name": name, "wid": current_user["workspace_id"]},
+        )
 
     r = await db.execute(
         text(
@@ -259,7 +273,10 @@ async def stripe_webhook(request: Request) -> dict[str, Any]:
     payload = await request.body()
     signature = request.headers.get("Stripe-Signature", "")
 
-    return await stripe_client.handle_webhook(payload, signature)
+    try:
+        return await stripe_client.handle_webhook(payload, signature)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/waitlist", status_code=status.HTTP_201_CREATED)  # type: ignore[misc]
@@ -267,32 +284,32 @@ async def join_waitlist(
     body: JoinWaitlistRequest,
     db: AsyncSession = Depends(get_db),  # noqa: B008
 ) -> dict[str, Any]:
-    existing = await db.execute(
-        text("SELECT entry_id FROM waitlist WHERE email = :email"),
-        {"email": body.email},
-    )
-    if existing.scalar() is not None:
-        raise HTTPException(status_code=409, detail="Email already on waitlist")
-
     entry_id = str(uuid4())
-    await db.execute(
-        text("""
-            INSERT INTO waitlist (entry_id, email, company, use_case, plan_interest)
-            VALUES (:entry_id, :email, :company, :use_case, :plan_interest)
-        """),
-        {
-            "entry_id": entry_id,
-            "email": body.email,
-            "company": body.company,
-            "use_case": body.use_case,
-            "plan_interest": body.plan_interest,
-        },
-    )
-    await db.commit()
+    async with with_transaction(db):
+        existing = await db.execute(
+            text("SELECT entry_id FROM waitlist WHERE email = :email"),
+            {"email": str(body.email)},
+        )
+        if existing.scalar() is not None:
+            raise HTTPException(status_code=409, detail="Email already on waitlist")
+
+        await db.execute(
+            text("""
+                INSERT INTO waitlist (entry_id, email, company, use_case, plan_interest)
+                VALUES (:entry_id, :email, :company, :use_case, :plan_interest)
+            """),
+            {
+                "entry_id": entry_id,
+                "email": str(body.email),
+                "company": body.company,
+                "use_case": body.use_case,
+                "plan_interest": body.plan_interest,
+            },
+        )
 
     return {
         "entry_id": entry_id,
-        "email": body.email,
+        "email": str(body.email),
         "status": "registered",
     }
 

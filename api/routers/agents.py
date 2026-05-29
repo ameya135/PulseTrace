@@ -185,7 +185,7 @@ async def get_agent_cost_breakdown(
     """Per-span cost breakdown for an agent, plus a model-level summary."""
     rows_r = await db.execute(
         text("""
-            SELECT span_id, start_time, model,
+            SELECT span_id, session_id, start_time, model,
                    input_tokens, output_tokens, cost_usd
             FROM spans
             WHERE agent_id = :agent_id
@@ -227,7 +227,7 @@ async def get_agent_cost_breakdown(
         threshold_usd = 0.01  # default threshold: 1 cent
         if total_cost_usd > threshold_usd * overrun_threshold:
             # Get session_id from first span if available
-            session_id = str(spans[0].get("span_id", "unknown")) if spans else "unknown"
+            session_id = str(spans[0].get("session_id") or "unknown") if spans else "unknown"
             overrun_ratio = total_cost_usd / threshold_usd
             signal = CostOverrunSignal(
                 agent_id=agent_id,

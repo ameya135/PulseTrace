@@ -1,19 +1,21 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, type Span } from "../api/client";
 
-interface CascadeNode {
+export interface CascadeNode {
   span: Span;
   children: CascadeNode[];
 }
 
-function buildTree(spans: Span[]): CascadeNode[] {
+export function buildFailureTree(spans: Span[]): CascadeNode[] {
   const byId = new Map<string, CascadeNode>(
     spans.map((s) => [s.span_id, { span: s, children: [] }])
   );
   const roots: CascadeNode[] = [];
 
   for (const node of byId.values()) {
-    const parentId = node.span.otel_attributes["pt.parent_span_id"] as string | undefined;
+    const parentId =
+      node.span.parent_span_id ??
+      (node.span.otel_attributes["pt.parent_span_id"] as string | undefined);
     if (parentId && byId.has(parentId)) {
       byId.get(parentId)!.children.push(node);
     } else {
@@ -129,7 +131,7 @@ export function FailureAnalysis({ traceId }: Props) {
     );
   }
 
-  const roots = buildTree(spans);
+  const roots = buildFailureTree(spans);
 
   return (
     <div className="p-4">

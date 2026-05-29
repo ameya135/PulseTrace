@@ -13,9 +13,11 @@ import { MemoryMap } from "./views/MemoryMap";
 import { AISPMRisk } from "./views/AISPMRisk";
 import { TraceExplorer } from "./views/TraceExplorer";
 import { LatencyAnalytics } from "./views/LatencyAnalytics";
+import { WorkflowPerformance } from "./views/WorkflowPerformance";
 import { SlotRenderer } from "./plugins/registry";
 
 const TABS = [
+  { id: "performance", label: "Performance" },
   { id: "graph", label: "Agent Graph" },
   { id: "timeline", label: "Trace Timeline" },
   { id: "explorer", label: "Trace Explorer" },
@@ -116,6 +118,10 @@ export function App() {
 
       {/* Content */}
       <main className="flex-1 overflow-auto">
+        {activeTab === "performance" && (
+          <WorkflowPerformance sessionId={selectedSessionId} />
+        )}
+
         {activeTab === "graph" && (
           <div className="h-full p-4">
             {graph ? (

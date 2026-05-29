@@ -245,6 +245,12 @@ class GraphBuilder:
         if sid is None:
             return
         trace_uuid = UUID(trace_key)
+        evaluation_scores: dict[str, dict[str, float]] = {}
+        if hasattr(self._storage, "get_agent_evaluation_scores"):
+            try:
+                evaluation_scores = await self._storage.get_agent_evaluation_scores(trace_uuid)
+            except Exception:
+                logger.debug("Evaluation score lookup failed for graph snapshot", exc_info=True)
 
         nodes: list[dict[str, Any]] = []
         for aid, meta in self._trace_node_meta[trace_key].items():
@@ -255,7 +261,7 @@ class GraphBuilder:
                     "framework": meta["framework"],
                     "total_cost_usd": meta["total_cost_usd"],
                     "span_count": meta["span_count"],
-                    "evaluation_scores": {},
+                    "evaluation_scores": evaluation_scores.get(aid, {}),
                 }
             )
 

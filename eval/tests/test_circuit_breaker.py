@@ -48,13 +48,18 @@ async def _mock_db() -> AsyncGenerator[Any, None]:
 
 
 @pytest.fixture()
-async def cb_client() -> AsyncGenerator[AsyncClient, None]:
+async def cb_client(monkeypatch: pytest.MonkeyPatch) -> AsyncGenerator[AsyncClient, None]:
     from api.db import get_db
     from api.main import create_app
 
+    monkeypatch.setenv("PULSETRACE_API_KEY", "pytest-api-key")
     app = create_app()
     app.dependency_overrides[get_db] = _mock_db
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-API-Key": "pytest-api-key"},
+    ) as c:
         yield c
     app.dependency_overrides.clear()
 

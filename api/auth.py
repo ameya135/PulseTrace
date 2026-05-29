@@ -53,7 +53,6 @@ def hash_password(password: str) -> str:
     Returns:
         Hashed password string
     """
-    _validate_jwt_secret()
     salt = bcrypt.gensalt(rounds=BCRYPT_ROUNDS)
     hashed = bcrypt.hashpw(password.encode(), salt)
     return str(hashed.decode())
@@ -201,6 +200,12 @@ async def get_actor(
             "user_id": str(payload["sub"]),
             "workspace_id": str(payload.get("workspace_id", "default")),
             "role": str(payload.get("role", "member")),
+        }
+    if os.getenv("PULSETRACE_ALLOW_INSECURE_NO_AUTH", "").lower() in ("1", "true", "yes"):
+        return {
+            "user_id": "insecure-dev",
+            "workspace_id": os.getenv("PULSETRACE_DEFAULT_WORKSPACE_ID", "default"),
+            "role": _api_key_role(),
         }
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,

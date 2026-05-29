@@ -15,6 +15,7 @@ os.environ.setdefault(
 )
 os.environ.setdefault("PULSETRACE_API_KEY", "pytest-api-key")
 os.environ.setdefault("PULSETRACE_STRIPE_ALLOW_UNSIGNED_WEBHOOKS", "true")
+os.environ.setdefault("PULSETRACE_DB_DISABLE_POOL", "true")
 
 
 @pytest.fixture(autouse=True)

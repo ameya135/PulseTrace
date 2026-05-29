@@ -3,7 +3,7 @@ CREATE EXTENSION IF NOT EXISTS timescaledb;
 -- ─────────────────────────────────────────────────────────────────────────────
 -- WORKSPACES — team isolation
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE TABLE workspaces (
+CREATE TABLE IF NOT EXISTS workspaces (
     workspace_id      UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     name              TEXT        NOT NULL,
     slug              TEXT        NOT NULL UNIQUE,
@@ -16,7 +16,7 @@ CREATE TABLE workspaces (
 -- ─────────────────────────────────────────────────────────────────────────────
 -- USERS
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
     user_id        UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     email          TEXT        NOT NULL UNIQUE,
     password_hash  TEXT        NOT NULL,
@@ -28,7 +28,7 @@ CREATE TABLE users (
 -- ─────────────────────────────────────────────────────────────────────────────
 -- WORKSPACE_MEMBERS — workspace membership
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE TABLE workspace_members (
+CREATE TABLE IF NOT EXISTS workspace_members (
     workspace_id UUID REFERENCES workspaces(workspace_id),
     user_id      UUID REFERENCES users(user_id),
     role         TEXT        NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'admin', 'member', 'viewer')),
@@ -39,7 +39,7 @@ CREATE TABLE workspace_members (
 -- ─────────────────────────────────────────────────────────────────────────────
 -- USAGE_EVENTS hypertable — usage metering
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE TABLE usage_events (
+CREATE TABLE IF NOT EXISTS usage_events (
     event_id      UUID        NOT NULL DEFAULT gen_random_uuid(),
     workspace_id  UUID        NOT NULL REFERENCES workspaces(workspace_id),
     event_type    TEXT        NOT NULL CHECK (event_type IN ('span_ingested', 'eval_run', 'tier4_call')),
@@ -47,13 +47,14 @@ CREATE TABLE usage_events (
     recorded_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (event_id, recorded_at)
 );
-SELECT create_hypertable('usage_events', 'recorded_at');
-CREATE INDEX ON usage_events (workspace_id, event_type, recorded_at DESC);
+SELECT create_hypertable('usage_events', 'recorded_at', if_not_exists => TRUE);
+CREATE INDEX IF NOT EXISTS idx_usage_events_workspace_type_recorded_at
+    ON usage_events (workspace_id, event_type, recorded_at DESC);
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- SUBSCRIPTIONS — Stripe subscriptions
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE TABLE subscriptions (
+CREATE TABLE IF NOT EXISTS subscriptions (
     subscription_id      UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id         UUID        NOT NULL REFERENCES workspaces(workspace_id),
     stripe_subscription_id TEXT      NOT NULL UNIQUE,
@@ -69,7 +70,7 @@ CREATE TABLE subscriptions (
 -- ─────────────────────────────────────────────────────────────────────────────
 -- WAITLIST — Pro Cloud waitlist
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE TABLE waitlist (
+CREATE TABLE IF NOT EXISTS waitlist (
     entry_id     UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     email        TEXT        NOT NULL UNIQUE,
     company      TEXT,

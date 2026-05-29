@@ -1,5 +1,6 @@
 FROM python:3.11-slim
 WORKDIR /app
 COPY . /app
-RUN pip install "redis[asyncio]>=5.0" "scikit-learn>=1.4" "sentence-transformers>=2.7"
+RUN pip install --no-cache-dir -e /app/sdks/pulsetrace-core && \
+    pip install --no-cache-dir -e /app/eval
 CMD ["python", "-m", "eval.main"]

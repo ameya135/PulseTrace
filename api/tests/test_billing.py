@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
+import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
@@ -134,7 +137,7 @@ class TestRegister:
             "/api/v1/billing/auth/register",
             json={
                 "email": "newuser@example.com",
-                "password": "securepass123",
+                "password": "Securepass123!",
                 "display_name": "New User",
             },
         )
@@ -150,7 +153,7 @@ class TestLogin:
         with patch("api.routers.billing.verify_password", return_value=True):
             resp = await billing_client.post(
                 "/api/v1/billing/auth/login",
-                json={"email": "test@example.com", "password": "securepass123"},
+                json={"email": "test@example.com", "password": "Securepass123!"},
             )
             assert resp.status_code == 200
             data = resp.json()
@@ -191,6 +194,29 @@ class TestUsage:
         assert "tier4_call" in data
 
 
+class TestCheckout:
+    @pytest.mark.asyncio
+    async def test_checkout_returns_session_for_owner(self, billing_client: AsyncClient) -> None:
+        from api.auth import create_access_token
+
+        workspace_id = str(uuid4())
+        token = create_access_token(str(uuid4()), workspace_id, "owner")
+        resp = await billing_client.post(
+            "/api/v1/billing/checkout",
+            json={
+                "price_id": "price_test_pro_team",
+                "success_url": "https://example.com/success",
+                "cancel_url": "https://example.com/cancel",
+            },
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["id"].startswith("cs_dev_")
+        assert data["url"].startswith("https://checkout.stripe.dev/mock")
+
+
 class TestPricing:
     @pytest.mark.asyncio
     async def test_pricing_tiers_are_public(self, billing_client: AsyncClient) -> None:
@@ -224,7 +250,10 @@ class TestWaitlist:
 
 class TestWebhook:
     @pytest.mark.asyncio
-    async def test_webhook_verifies_signature(self, billing_client: AsyncClient) -> None:
+    async def test_webhook_allows_unsigned_payload_only_when_enabled(
+        self,
+        billing_client: AsyncClient,
+    ) -> None:
         payload = json.dumps({"type": "checkout.session.completed", "data": {}}).encode()
         resp = await billing_client.post(
             "/api/v1/billing/webhook",
@@ -234,6 +263,53 @@ class TestWebhook:
                 "Stripe-Signature": "t=12345,v1=abc123",
             },
         )
+        assert resp.status_code == 200
+        assert resp.json()["processed"] is True
+
+    @pytest.mark.asyncio
+    async def test_webhook_rejects_invalid_signature_when_secret_configured(
+        self,
+        billing_client: AsyncClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", "whsec_test_secret")
+        monkeypatch.setenv("PULSETRACE_STRIPE_ALLOW_UNSIGNED_WEBHOOKS", "false")
+        payload = json.dumps({"type": "checkout.session.completed", "data": {}}).encode()
+
+        resp = await billing_client.post(
+            "/api/v1/billing/webhook",
+            content=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Stripe-Signature": f"t={int(time.time())},v1=not-valid",
+            },
+        )
+
+        assert resp.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_webhook_accepts_valid_signature_when_secret_configured(
+        self,
+        billing_client: AsyncClient,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        secret = "whsec_test_secret"  # noqa: S105 - deterministic test secret
+        monkeypatch.setenv("STRIPE_WEBHOOK_SECRET", secret)
+        monkeypatch.setenv("PULSETRACE_STRIPE_ALLOW_UNSIGNED_WEBHOOKS", "false")
+        payload = json.dumps({"type": "checkout.session.completed", "data": {}}).encode()
+        timestamp = str(int(time.time()))
+        signed_payload = f"{timestamp}.{payload.decode()}".encode()
+        signature = hmac.new(secret.encode(), signed_payload, hashlib.sha256).hexdigest()
+
+        resp = await billing_client.post(
+            "/api/v1/billing/webhook",
+            content=payload,
+            headers={
+                "Content-Type": "application/json",
+                "Stripe-Signature": f"t={timestamp},v1={signature}",
+            },
+        )
+
         assert resp.status_code == 200
         assert resp.json()["processed"] is True
 
@@ -265,3 +341,74 @@ class TestQuota:
 
         result = await check_quota(db, str(uuid4()), "span_ingested")
         assert result is True
+
+    @pytest.mark.asyncio
+    async def test_check_quota_rejects_tier4_calls_on_free_plan(self) -> None:
+        from api.usage import _plan_cache, check_quota
+
+        _plan_cache.clear()
+        db = AsyncMock()
+        plan_result = MagicMock()
+        plan_result.mappings.return_value.one_or_none.return_value = _AttrDict({"plan": "free"})
+        usage_result = MagicMock()
+        usage_result.mappings.return_value.one_or_none.return_value = _AttrDict({"total": 0})
+
+        db.execute = AsyncMock(side_effect=[plan_result, usage_result])
+
+        result = await check_quota(db, str(uuid4()), "tier4_call")
+
+        assert result is False
+
+
+class TestAuthMiddleware:
+    @pytest.mark.asyncio
+    async def test_protected_route_fails_closed_without_auth_config(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        monkeypatch.delenv("PULSETRACE_API_KEY", raising=False)
+        monkeypatch.delenv("PULSETRACE_JWT_SECRET", raising=False)
+        monkeypatch.delenv("PULSETRACE_ALLOW_INSECURE_NO_AUTH", raising=False)
+
+        from api.main import create_app
+
+        app = create_app()
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            resp = await client.get("/api/v1/traces")
+
+        assert resp.status_code == 503
+
+    @pytest.mark.asyncio
+    async def test_protected_route_allows_explicit_insecure_dev_mode(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        from api.db import get_db
+        from api.main import create_app
+
+        monkeypatch.delenv("PULSETRACE_API_KEY", raising=False)
+        monkeypatch.delenv("PULSETRACE_JWT_SECRET", raising=False)
+        monkeypatch.setenv("PULSETRACE_ALLOW_INSECURE_NO_AUTH", "true")
+
+        app = create_app()
+
+        async def mock_db():  # noqa: ANN202
+            session = AsyncMock()
+            count_result = _make_mock_result(scalar_val=0)
+            rows_result = _make_mock_result(rows=[])
+            session.execute = AsyncMock(side_effect=[count_result, rows_result])
+            yield session
+
+        app.dependency_overrides[get_db] = mock_db
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+        ) as client:
+            resp = await client.get("/api/v1/traces")
+
+        app.dependency_overrides.clear()
+        assert resp.status_code == 200
+        assert resp.json()["items"] == []

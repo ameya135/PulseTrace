@@ -16,6 +16,44 @@ from eval.db_session import AsyncSessionLocal
 logger = logging.getLogger(__name__)
 
 
+async def persist_evaluation_result(er: EvaluationResult) -> None:
+    """Store an evaluation result in the durable analytics table."""
+    try:
+        async with AsyncSessionLocal() as session:
+            await session.execute(
+                text("""
+                    INSERT INTO evaluation_results (
+                        result_id, span_id, trace_id, evaluation_type, tier_used,
+                        score, confidence, verdict, details, model_used, latency_ms,
+                        "timestamp", llm_call_made
+                    ) VALUES (
+                        :result_id, :span_id, :trace_id, :evaluation_type, :tier_used,
+                        :score, :confidence, :verdict, CAST(:details AS jsonb),
+                        :model_used, :latency_ms, :timestamp, :llm_call_made
+                    )
+                    ON CONFLICT (result_id, "timestamp") DO NOTHING
+                """),
+                {
+                    "result_id": er.result_id,
+                    "span_id": er.span_id,
+                    "trace_id": er.trace_id,
+                    "evaluation_type": er.evaluation_type,
+                    "tier_used": er.tier_used,
+                    "score": er.score,
+                    "confidence": er.confidence,
+                    "verdict": er.verdict,
+                    "details": json.dumps(er.details),
+                    "model_used": er.model_used,
+                    "latency_ms": er.latency_ms,
+                    "timestamp": er.timestamp,
+                    "llm_call_made": er.llm_call_made,
+                },
+            )
+            await session.commit()
+    except Exception:
+        logger.warning("evaluation_results insert failed", exc_info=True)
+
+
 async def persist_evaluation_alert(
     redis: Any,
     span: Span,

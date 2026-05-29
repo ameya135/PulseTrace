@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
@@ -31,6 +33,32 @@ from api.websockets import handlers as ws_handlers
 logger = logging.getLogger(__name__)
 
 
+async def _load_aispm_policies() -> None:
+    try:
+        from api.db import AsyncSessionLocal
+        from api.routers.aispm import refresh_policy_engine
+
+        async with AsyncSessionLocal() as db:
+            await refresh_policy_engine(db)
+    except Exception:
+        logger.warning(
+            "Could not load AISPM policies from DB (migrations applied?)",
+            exc_info=True,
+        )
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    del app
+    await _load_aispm_policies()
+    try:
+        yield
+    finally:
+        from api.stripe_client import stripe_client
+
+        await stripe_client.close()
+
+
 def create_app() -> FastAPI:
     """Application factory for tests and production."""
     validate_slim_mode_at_startup()
@@ -38,6 +66,7 @@ def create_app() -> FastAPI:
         title="PulseTrace API",
         description="Multi-Agent Observability Platform - Cost-Efficient Hybrid Evaluation",
         version="1.0.0",
+        lifespan=_lifespan,
     )
 
     app.add_middleware(APIKeyMiddleware)
@@ -59,20 +88,6 @@ def create_app() -> FastAPI:
     app.include_router(audit.router, prefix="/api/v1", tags=["audit"])
     app.include_router(kpi.router, prefix="/api/v1", tags=["internal-kpi"])
     app.include_router(ws_handlers.router, prefix="/api/v1")
-
-    @app.on_event("startup")  # type: ignore[misc]
-    async def _load_aispm_policies() -> None:
-        try:
-            from api.db import AsyncSessionLocal
-            from api.routers.aispm import refresh_policy_engine
-
-            async with AsyncSessionLocal() as db:
-                await refresh_policy_engine(db)
-        except Exception:
-            logger.warning(
-                "Could not load AISPM policies from DB (migrations applied?)",
-                exc_info=True,
-            )
 
     return app
 

@@ -126,6 +126,65 @@ export interface LatencySeriesResponse {
   points: LatencySeriesPoint[];
 }
 
+export interface WorkflowPerformanceSummary {
+  trace_count: number;
+  success_rate: number;
+  error_rate: number;
+  total_spans: number;
+  total_cost_usd: number;
+  avg_cost_per_run: number;
+  p50_latency_ms: number;
+  p90_latency_ms: number;
+  p99_latency_ms: number;
+  avg_eval_score: number;
+}
+
+export interface WorkflowPerformancePoint {
+  bucket: string;
+  trace_count: number;
+  throughput: number;
+  success_rate: number;
+  error_rate: number;
+  total_cost_usd: number;
+  p50_latency_ms: number;
+  p90_latency_ms: number;
+  p99_latency_ms: number;
+  avg_eval_score: number;
+}
+
+export interface WorkflowFailureMode {
+  failure_mode: string;
+  trace_count: number;
+}
+
+export interface WorkflowModelBreakdown {
+  model: string;
+  span_count: number;
+  total_cost_usd: number;
+}
+
+export interface WorkflowBottleneck {
+  agent_id: string;
+  agent_name: string;
+  framework: string;
+  span_count: number;
+  avg_latency_ms: number;
+  p95_latency_ms: number;
+  total_cost_usd: number;
+  error_count: number;
+  avg_eval_score: number;
+}
+
+export interface WorkflowPerformanceResponse {
+  interval: "hour" | "day";
+  filters: Record<string, string | null>;
+  summary: WorkflowPerformanceSummary;
+  series: WorkflowPerformancePoint[];
+  failure_modes: WorkflowFailureMode[];
+  models: WorkflowModelBreakdown[];
+  bottlenecks: WorkflowBottleneck[];
+}
+
 export interface GraphEdge {
   from_agent: string;
   to_agent: string;
@@ -299,6 +358,19 @@ export const api = {
       limit?: number;
     }) =>
       http.get<LatencySeriesResponse>("/analytics/latency-series", { params }).then((r) => r.data),
+    workflowPerformance: (params?: {
+      session_id?: string;
+      workflow_name?: string;
+      agent_id?: string;
+      model?: string;
+      interval?: "hour" | "day";
+      limit?: number;
+      start_after?: string;
+      end_before?: string;
+    }) =>
+      http
+        .get<WorkflowPerformanceResponse>("/analytics/workflow-performance", { params })
+        .then((r) => r.data),
   },
 
   alerts: {

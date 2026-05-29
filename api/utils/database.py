@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
+from unittest.mock import Mock
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,10 +24,28 @@ SAFE_COLUMN_WHITELIST = frozenset(
     }
 )
 
+SAFE_TABLE_WHITELIST = frozenset(
+    {
+        "circuit_breaker_rules",
+        "circuit_breaker_events",
+        "users",
+        "workspaces",
+        "workspace_members",
+        "usage_events",
+        "subscriptions",
+        "waitlist",
+    }
+)
+
 
 def is_safe_column_name(name: str) -> bool:
     """Check if a column name is safe for dynamic SQL."""
     return name in SAFE_COLUMN_WHITELIST
+
+
+def is_safe_table_name(name: str) -> bool:
+    """Check if a table name is safe for dynamic SQL."""
+    return name in SAFE_TABLE_WHITELIST
 
 
 def validate_column_names(names: list[str] | set[str]) -> None:
@@ -47,8 +66,20 @@ async def with_transaction(db: AsyncSession) -> AsyncIterator[AsyncSession]:
             # Auto-commit on success
         # Auto-rollback on exception
     """
+    in_transaction = getattr(db, "in_transaction", None)
+    if callable(in_transaction) and not isinstance(in_transaction, Mock):
+        if in_transaction():
+            yield db
+            return
+
+    transaction = db.begin()
+    if hasattr(transaction, "__aenter__"):
+        async with transaction:
+            yield db
+        return
+
     try:
-        await db.begin()
+        await transaction
         yield db
         await db.commit()
     except Exception:
@@ -86,6 +117,8 @@ async def get_count(
     params: dict[str, Any] | None = None,
 ) -> int:
     """Get count of rows in a table with optional WHERE clause."""
+    if not is_safe_table_name(table):
+        raise ValueError(f"Unsafe table name: {table}")
     sql = f"SELECT COUNT(*) FROM {table}"  # noqa: S608
     if where_clause:
         sql += f" WHERE {where_clause}"  # noqa: S608

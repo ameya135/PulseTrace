@@ -1,24 +1,33 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
 import os
 import time
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
 STRIPE_SECRET_KEY = os.getenv("STRIPE_SECRET_KEY", "")
-STRIPE_WEBHOOK_SECRET = os.getenv("STRIPE_WEBHOOK_SECRET", "")
-STRIPE_API_BASE = "https://api.stripe.com/v1"
+STRIPE_API_BASE = os.getenv("STRIPE_API_BASE", "https://api.stripe.com/v1")
+_MAX_RETRIES = int(os.getenv("PULSETRACE_STRIPE_MAX_RETRIES", "3"))
+_RETRY_BASE_SECONDS = float(os.getenv("PULSETRACE_STRIPE_RETRY_BASE_SECONDS", "0.5"))
 
-# Only for explicit local testing — never enable in production
-_ALLOW_UNSIGNED_WEBHOOKS = os.getenv("PULSETRACE_STRIPE_ALLOW_UNSIGNED_WEBHOOKS", "").lower() in (
-    "1",
-    "true",
-    "yes",
-)
+
+def _stripe_webhook_secret() -> str:
+    return os.getenv("STRIPE_WEBHOOK_SECRET", "")
+
+
+def _allow_unsigned_webhooks() -> bool:
+    # Only for explicit local testing — never enable in production.
+    return os.getenv("PULSETRACE_STRIPE_ALLOW_UNSIGNED_WEBHOOKS", "").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
 
 class StripeClient:
@@ -28,6 +37,34 @@ class StripeClient:
             headers={"Authorization": f"Bearer {STRIPE_SECRET_KEY}"},
             timeout=30.0,
         )
+        self._rate_limited_until = 0.0
+
+    async def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
+        if time.time() < self._rate_limited_until:
+            raise RuntimeError("Stripe client is temporarily rate limited")
+
+        last_exc: Exception | None = None
+        for attempt in range(_MAX_RETRIES):
+            try:
+                response = await self._client.request(method, path, **kwargs)
+                if response.status_code == 429:
+                    retry_after = int(response.headers.get("Retry-After", "1"))
+                    self._rate_limited_until = time.time() + retry_after
+                    raise httpx.HTTPStatusError(
+                        "Stripe rate limit exceeded",
+                        request=response.request,
+                        response=response,
+                    )
+                response.raise_for_status()
+                return response
+            except (httpx.TimeoutException, httpx.NetworkError, httpx.HTTPStatusError) as exc:
+                last_exc = exc
+                if attempt == _MAX_RETRIES - 1:
+                    raise
+                await asyncio.sleep(min(_RETRY_BASE_SECONDS * (2**attempt), 4.0))
+
+        assert last_exc is not None
+        raise last_exc
 
     async def create_checkout_session(
         self,
@@ -43,18 +80,24 @@ class StripeClient:
             }
         data = {
             "mode": "subscription",
-            "price": price_id,
+            "line_items[0][price]": price_id,
+            "line_items[0][quantity]": "1",
             "success_url": success_url,
             "cancel_url": cancel_url,
             "metadata[workspace_id]": workspace_id,
         }
-        resp = await self._client.post("/checkout/sessions", data=data)
-        resp.raise_for_status()
+        resp = await self._request(
+            "POST",
+            "/checkout/sessions",
+            data=data,
+            headers={"Idempotency-Key": f"checkout-{workspace_id}-{price_id}-{uuid4()}"},
+        )
         session = resp.json()
         return {"url": session["url"], "id": session["id"]}
 
     async def handle_webhook(self, payload: bytes, signature: str) -> dict[str, Any]:
-        if STRIPE_WEBHOOK_SECRET and self._verify_signature(payload, signature):
+        webhook_secret = _stripe_webhook_secret()
+        if webhook_secret and self._verify_signature(payload, signature, webhook_secret):
             event = json.loads(payload)
             return {
                 "event_type": event.get("type", "unknown"),
@@ -62,11 +105,11 @@ class StripeClient:
                 "processed": True,
             }
 
-        if _ALLOW_UNSIGNED_WEBHOOKS:
+        if _allow_unsigned_webhooks():
             body = json.loads(payload)
             return {"event_type": body.get("type", "unknown"), "processed": True}
 
-        if not STRIPE_WEBHOOK_SECRET:
+        if not webhook_secret:
             raise ValueError("STRIPE_WEBHOOK_SECRET not configured")
 
         raise ValueError("Invalid webhook signature")
@@ -79,11 +122,10 @@ class StripeClient:
                 "current_period_start": int(time.time()),
                 "current_period_end": int(time.time()) + 2592000,
             }
-        resp = await self._client.get(f"/subscriptions/{subscription_id}")
-        resp.raise_for_status()
+        resp = await self._request("GET", f"/subscriptions/{subscription_id}")
         return dict(resp.json())
 
-    def _verify_signature(self, payload: bytes, signature: str) -> bool:
+    def _verify_signature(self, payload: bytes, signature: str, webhook_secret: str) -> bool:
         parts = signature.split(",")
         sig_map: dict[str, str] = {}
         for part in parts:
@@ -102,7 +144,7 @@ class StripeClient:
 
         signed_payload = f"{timestamp}.{payload.decode()}".encode()
         computed = hmac.new(
-            STRIPE_WEBHOOK_SECRET.encode(),
+            webhook_secret.encode(),
             signed_payload,
             hashlib.sha256,
         ).hexdigest()

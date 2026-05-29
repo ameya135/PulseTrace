@@ -168,6 +168,13 @@ class MCPServerTracer:
         3. New root span if neither is present.
         """
         normalized = {k.lower(): v for k, v in headers.items()}
+        explicit_session_id: uuid.UUID | None = None
+        raw_session_id = normalized.get("x-session-id")
+        if raw_session_id:
+            try:
+                explicit_session_id = uuid.UUID(str(raw_session_id))
+            except ValueError:
+                explicit_session_id = None
 
         # Try A2A x-trace-context first
         a2a_header = normalized.get("x-trace-context")
@@ -180,9 +187,7 @@ class MCPServerTracer:
                 return TraceContext(
                     trace_id=a2a_ctx.trace_id,
                     span_id=uuid.uuid4(),
-                    # TODO: session_id is not propagated across A2A boundary —
-                    # requires x-session-id header or tracestate extension
-                    session_id=uuid.uuid4(),
+                    session_id=explicit_session_id or a2a_ctx.session_id or uuid.uuid4(),
                     parent_span_id=a2a_ctx.parent_span_id,
                 )
             except ValueError:

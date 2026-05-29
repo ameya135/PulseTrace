@@ -402,9 +402,9 @@ class LLMFallbackDispatcher:
         t0 = time.perf_counter()
 
         if self._provider == "anthropic":
-            result = await self._call_anthropic(prompt, timeout)
+            result = await self._call_anthropic(prompt, timeout, task_type, request_id)
         else:
-            result = await self._call_openai(prompt, timeout)
+            result = await self._call_openai(prompt, timeout, task_type, request_id)
 
         if result is None:
             return None
@@ -418,6 +418,8 @@ class LLMFallbackDispatcher:
         self,
         prompt: str,
         timeout: int,
+        task_type: str,
+        request_id: str,
     ) -> dict[str, Any] | None:
         """Call OpenAI API with proper error handling."""
         url = "https://api.openai.com/v1/chat/completions"
@@ -450,6 +452,8 @@ class LLMFallbackDispatcher:
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 cost_usd=cost,
+                task_type=task_type,
+                request_id=request_id,
             )
 
             return _parse_response(content)
@@ -471,6 +475,8 @@ class LLMFallbackDispatcher:
         self,
         prompt: str,
         timeout: int,
+        task_type: str,
+        request_id: str,
     ) -> dict[str, Any] | None:
         """Call Anthropic API with proper error handling."""
         url = "https://api.anthropic.com/v1/messages"
@@ -503,6 +509,8 @@ class LLMFallbackDispatcher:
                 input_tokens=input_tokens,
                 output_tokens=output_tokens,
                 cost_usd=cost,
+                task_type=task_type,
+                request_id=request_id,
             )
 
             return _parse_response(content)

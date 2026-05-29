@@ -236,6 +236,29 @@ class GraphStorage:
             )
             await session.commit()
 
+    async def get_agent_evaluation_scores(self, trace_id: UUID) -> dict[str, dict[str, float]]:
+        """Return average evaluation scores grouped by agent and evaluation type."""
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                text("""
+                    SELECT s.agent_id,
+                           er.evaluation_type,
+                           AVG(er.score)::double precision AS avg_score
+                    FROM evaluation_results er
+                    JOIN spans s ON s.span_id = er.span_id
+                    WHERE er.trace_id = :trace_id
+                    GROUP BY s.agent_id, er.evaluation_type
+                """),
+                {"trace_id": trace_id},
+            )
+        scores: dict[str, dict[str, float]] = {}
+        for row in rows.mappings():
+            agent_id = str(row["agent_id"])
+            scores.setdefault(agent_id, {})[str(row["evaluation_type"])] = float(
+                row["avg_score"] or 0.0
+            )
+        return scores
+
     async def insert_operational_alert(
         self,
         *,

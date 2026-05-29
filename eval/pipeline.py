@@ -236,12 +236,14 @@ class EvalPipeline:
                 if faithfulness_result is not None:
                     results.append(faithfulness_result)
 
-        if self._tier4_enabled:
+        if getattr(self, "_tier4_enabled", False):
             tier3_inconclusive = any(
-                r.tier_used == 3 and (r.verdict == "unknown" or r.confidence < 0.7) for r in results
+                r.tier_used == 3 and (r.verdict == "unknown" or r.confidence <= 0.7)
+                for r in results
             )
             tier3_absent_with_inconclusive = not any(r.tier_used == 3 for r in results) and any(
-                r.tier_used <= 2 and (r.verdict == "unknown" or r.confidence < 0.7) for r in results
+                r.tier_used <= 2 and (r.verdict == "unknown" or r.confidence <= 0.7)
+                for r in results
             )
             should_invoke_tier4 = (
                 tier3_inconclusive or tier3_absent_with_inconclusive

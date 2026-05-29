@@ -2,17 +2,24 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import threading
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
+
+from sqlalchemy import text
 
 logger = logging.getLogger(__name__)
 
 # Configuration
 _MAX_RECORDS = 10_000  # Maximum records to keep in memory
 _PRUNE_DAYS = 90  # Prune records older than 90 days
-_PERSISTENCE_ENABLED = True  # Can be disabled for testing
+_PERSISTENCE_ENABLED = os.getenv("PULSETRACE_TIER4_COST_PERSISTENCE", "").lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 
 class Tier4CostTracker:
@@ -111,15 +118,36 @@ class Tier4CostTracker:
                 loop.create_task(self._persist_entry(entry))
 
     async def _persist_entry(self, entry: dict[str, Any]) -> None:
-        """
-        Persist a cost entry to database.
+        """Persist a cost entry to the database when persistence is enabled."""
+        try:
+            from eval.db_session import AsyncSessionLocal
 
-        Note: This is a placeholder implementation.
-        In production, this would write to a database table.
-        """
-        # TODO: Implement database persistence
-        # Example: await db.execute("INSERT INTO cost_events ...", entry)
-        pass
+            async with AsyncSessionLocal() as db:
+                await db.execute(
+                    text("""
+                        INSERT INTO tier4_cost_events (
+                            provider, model, task_type, request_id,
+                            input_tokens, output_tokens, cost_usd, occurred_at
+                        )
+                        VALUES (
+                            :provider, :model, :task_type, :request_id,
+                            :input_tokens, :output_tokens, :cost_usd, :occurred_at
+                        )
+                    """),
+                    {
+                        "provider": entry["provider"],
+                        "model": entry["model"],
+                        "task_type": entry.get("task_type"),
+                        "request_id": entry.get("request_id"),
+                        "input_tokens": entry["input_tokens"],
+                        "output_tokens": entry["output_tokens"],
+                        "cost_usd": entry["cost_usd"],
+                        "occurred_at": entry["timestamp"],
+                    },
+                )
+                await db.commit()
+        except Exception:
+            logger.warning("Failed to persist Tier 4 cost event", exc_info=True)
 
     def get_summary(self) -> dict[str, Any]:
         """

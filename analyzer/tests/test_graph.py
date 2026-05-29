@@ -10,6 +10,7 @@ from analyzer.graph import GraphBuilder
 class _FakeStorage:
     def __init__(self) -> None:
         self.snapshots: list[dict[str, object]] = []
+        self.scores: dict[str, dict[str, float]] = {}
 
     async def write_agent_graph_snapshot(
         self,
@@ -31,6 +32,9 @@ class _FakeStorage:
                 "cycle_paths": cycle_paths,
             }
         )
+
+    async def get_agent_evaluation_scores(self, trace_id: object) -> dict[str, dict[str, float]]:
+        return self.scores
 
 
 @pytest.mark.asyncio
@@ -60,3 +64,26 @@ async def test_subagent_invocation_event_creates_tool_call_edge() -> None:
             "traversal_count": 1,
         }
     ]
+
+
+@pytest.mark.asyncio
+async def test_graph_snapshot_includes_agent_evaluation_scores() -> None:
+    storage = _FakeStorage()
+    builder = GraphBuilder(storage=storage)  # type: ignore[arg-type]
+    trace_id = uuid4()
+    session_id = uuid4()
+    storage.scores = {"planner": {"quality_regression": 0.72}}
+    builder._trace_session[str(trace_id)] = session_id
+    builder._trace_node_meta[str(trace_id)]["planner"].update(
+        {
+            "agent_name": "Planner",
+            "framework": "langgraph",
+            "span_count": 2,
+            "total_cost_usd": 0.1,
+        }
+    )
+
+    await builder._persist_graph_snapshot(str(trace_id))
+
+    nodes = storage.snapshots[-1]["nodes"]
+    assert nodes[0]["evaluation_scores"] == {"quality_regression": 0.72}

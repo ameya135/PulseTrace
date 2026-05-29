@@ -3,7 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from api.utils.validation import validate_email_rfc, validate_password_strength
 
 
 class RegisterRequest(BaseModel):
@@ -11,10 +13,34 @@ class RegisterRequest(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     display_name: str | None = Field(None, max_length=200)
 
+    @field_validator("email")
+    @classmethod
+    def email_is_rfc_valid(cls, value: EmailStr) -> EmailStr:
+        is_valid, error = validate_email_rfc(str(value))
+        if not is_valid:
+            raise ValueError(error or "Invalid email")
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def password_is_strong(cls, value: str) -> str:
+        is_valid, errors = validate_password_strength(value)
+        if not is_valid:
+            raise ValueError("; ".join(errors))
+        return value
+
 
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def email_is_rfc_valid(cls, value: EmailStr) -> EmailStr:
+        is_valid, error = validate_email_rfc(str(value))
+        if not is_valid:
+            raise ValueError(error or "Invalid email")
+        return value
 
 
 class CheckoutRequest(BaseModel):
@@ -28,6 +54,14 @@ class JoinWaitlistRequest(BaseModel):
     company: str | None = Field(None, max_length=200)
     use_case: str | None = Field(None, max_length=2000)
     plan_interest: Literal["pro_starter", "pro_team", "pro_enterprise"] | None = None
+
+    @field_validator("email")
+    @classmethod
+    def email_is_rfc_valid(cls, value: EmailStr) -> EmailStr:
+        is_valid, error = validate_email_rfc(str(value))
+        if not is_valid:
+            raise ValueError(error or "Invalid email")
+        return value
 
 
 class User(BaseModel):
@@ -101,8 +135,3 @@ class PricingTier(BaseModel):
     evals_per_month: int | None
     retention_days: int
     tier4_enabled: bool
-
-
-# Validators from utils
-PasswordValidator = None  # Placeholder - will import from utils when needed
-EmailValidator = None  # Placeholder - will import from utils when needed

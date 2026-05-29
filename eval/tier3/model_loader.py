@@ -17,11 +17,16 @@ logger = logging.getLogger(__name__)
 # Model loader instances - managed by shared ModelLoader class
 _nli_loader: ModelLoader | None = None
 _minicheck_loader: ModelLoader | None = None
+_pipeline_cache: dict[str, object] = {}
 
 
 def load_tier3_models() -> None:
     """Load Tier 3 models with error handling and device configuration."""
     global _nli_loader, _minicheck_loader
+
+    if not _pipeline_cache:
+        _nli_loader = None
+        _minicheck_loader = None
 
     nli_model = os.getenv("PULSETRACE_NLI_MODEL", "cross-encoder/nli-deberta-v3-base")
     minicheck_model = os.getenv("PULSETRACE_MINICHECK_MODEL", "lytosome/minicheck-flan-t5-large")
@@ -45,8 +50,10 @@ def load_tier3_models() -> None:
         )
 
     # Load models
-    _nli_loader.load()
-    _minicheck_loader.load()
+    if _nli_loader.load():
+        _pipeline_cache["nli"] = _nli_loader.get()
+    if _minicheck_loader.load():
+        _pipeline_cache["minicheck"] = _minicheck_loader.get()
 
     loaded = [m for m in (_nli_loader, _minicheck_loader) if m is not None and m.is_loaded()]
     logger.info("Tier 3 models loaded: %s", loaded)
@@ -90,15 +97,22 @@ def get_pipeline(name: str) -> object:
     Raises:
         ValueError: If pipeline name is invalid
     """
+    if name in _pipeline_cache:
+        return _pipeline_cache[name]
+
     if name == "nli":
         if _nli_loader is None:
             raise RuntimeError("NLI loader not initialized. Call load_tier3_models() first.")
-        return _nli_loader.get()
+        pipeline = _nli_loader.get()
+        _pipeline_cache["nli"] = pipeline
+        return pipeline
     if name == "minicheck":
         if _minicheck_loader is None:
             raise RuntimeError("MiniCheck loader not initialized. Call load_tier3_models() first.")
-        return _minicheck_loader.get()
-    raise ValueError(f"Unknown pipeline name: {name}. Use 'nli' or 'minicheck'.")
+        pipeline = _minicheck_loader.get()
+        _pipeline_cache["minicheck"] = pipeline
+        return pipeline
+    raise RuntimeError(f"Pipeline '{name}' not loaded. Call load_tier3_models() first.")
 
 
 def unload_tier3_models() -> None:
@@ -113,6 +127,7 @@ def unload_tier3_models() -> None:
         _minicheck_loader.unload()
         _minicheck_loader = None
 
+    _pipeline_cache.clear()
     logger.info("Tier 3 models unloaded")
 
 

@@ -72,13 +72,29 @@ class TestA2ATracer:
         """A2AContext.from_header parses fw= with multiple semicolon-separated extensions."""
         parent_trace_id = uuid.uuid4()
         parent_span_id = uuid.uuid4()
+        session_id = uuid.uuid4()
         # Header with extra extensions after fw=
         span_hex = parent_span_id.hex[:16]
-        header = f"00-{parent_trace_id.hex}-{span_hex}-01;fw=langgraph;extra=junk;another=val"
+        header = (
+            f"00-{parent_trace_id.hex}-{span_hex}-01;" f"fw=langgraph;sid={session_id};another=val"
+        )
 
         ctx = A2AContext.from_header(header)
         assert ctx.trace_id == parent_trace_id
         assert ctx.from_framework == "langgraph"
+        assert ctx.session_id == session_id
+
+    def test_x_session_id_header_is_preserved(self) -> None:
+        tracer, _ = self._make_tracer()
+        parent_trace_id = uuid.uuid4()
+        parent_span_id = uuid.uuid4()
+        session_id = uuid.uuid4()
+        header = self._make_a2a_header(parent_trace_id, parent_span_id, "langgraph")
+
+        ctx = tracer._extract_context({"x-trace-context": header, "x-session-id": str(session_id)})
+
+        assert ctx.trace_id == parent_trace_id
+        assert ctx.session_id == session_id
 
     def test_invalid_header_raises_value_error(self) -> None:
         with pytest.raises(ValueError, match="Invalid"):

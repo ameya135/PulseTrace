@@ -92,7 +92,10 @@ class FaithfulnessEvaluator:
         raw = pipe(prompt, max_new_tokens=10)
         latency_ms = (time.perf_counter() - t0) * 1000
 
-        generated = raw[0]["generated_text"].strip().lower() if raw else ""
+        generated_value = ""
+        if raw and isinstance(raw[0], dict):
+            generated_value = raw[0].get("generated_text", "")
+        generated = str(generated_value).strip().lower()
 
         # Robust parsing with case-insensitive matching
         label, score = self._parse_output(generated)

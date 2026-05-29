@@ -7,7 +7,7 @@ import os
 
 import redis.asyncio as redis
 
-from eval.alert_utils import persist_evaluation_alert
+from eval.alert_utils import persist_evaluation_alert, persist_evaluation_result
 from eval.circuit_breaker_engine import CircuitBreakerEngine
 from eval.db_session import AsyncSessionLocal
 from eval.pipeline import EvalPipeline
@@ -46,6 +46,7 @@ async def consume_spans(
                     attach_payloads_from_data_field(span, raw_str)
                     eval_results = await pipeline.evaluate(span)
                     for er in eval_results:
+                        await persist_evaluation_result(er)
                         await persist_evaluation_alert(r, span, er)
                         payload = er.model_dump(mode="json")
                         await r.xadd(
